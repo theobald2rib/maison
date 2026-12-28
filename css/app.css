@@ -812,3 +812,10 @@ details:has(> summary > .chevron) > summary::-webkit-details-marker { display: n
 .carnet { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); margin-top: .7rem; }
 .carte-note { display: flex; flex-direction: column; gap: .3rem; text-align: left; background: var(--carte); color: var(--texte); border: 1px solid var(--ligne); border-radius: var(--rayon); padding: .8rem .9rem; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
 .suite-note { white-space: pre-wrap; color: var(--doux); font-size: .92rem; max-height: 4.2em; overflow: hidden; }
+
+.compte-ligne { width: 100%; text-align: left; background: none; border-left: 0; border-right: 0; border-top: 0; color: var(--texte); font: inherit; cursor: pointer; }
+
+.autres-ajouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.autres-ajouts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; min-height: 54px; padding: .3rem .2rem; border: 1px solid var(--ligne); border-radius: 12px; background: var(--carte); color: var(--texte); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.autres-ajouts button span { font-size: 1.15rem; }
+@media (min-width: 760px) { .autres-ajouts { grid-template-columns: repeat(8, 1fr); } }
