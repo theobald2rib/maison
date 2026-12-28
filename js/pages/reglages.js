@@ -55,9 +55,9 @@
     // Comptes
     var cpt = h('section.bloc', h('h2', 'Comptes autorisés'), h('p.aide', 'Les adresses Google qui peuvent ouvrir le site.'));
     S.table('UTILISATEURS').forEach(function (x) {
-      cpt.appendChild(h('div.personne', ui.pastille(x.personne), h('div', h('b', x.nom || x.email), h('div.meta', x.email))));
+      cpt.appendChild(h('button.personne.compte-ligne', { type: 'button', 'aria-label': 'Modifier le compte de ' + (x.nom || x.email), onclick: function () { editerCompte(x); } }, ui.pastille(x.personne), h('div', h('b', x.nom || x.email), h('div.meta', x.email + (x.email === (S.etat.utilisateur || {}).email ? ' (vous)' : '')))));
     });
-    cpt.appendChild(h('button.bouton', { onclick: ajouterCompte }, '+ Compte'));
+    cpt.appendChild(h('button.bouton', { onclick: function () { editerCompte(null); } }, '+ Compte'));
     zone.appendChild(cpt);
 
     // Affichage
@@ -187,15 +187,21 @@
     });
   }
 
-  function ajouterCompte() {
-    ui.fiche('Nouveau compte', function (f) {
-      var mail = ui.entree({ type: 'email', required: true, placeholder: 'adresse@gmail.com' }), nom = ui.entree({ required: true });
-      var pers = ui.choixPersonnes({ valeur: 'maman', roles: ['parent'] });
+  function editerCompte(compte) {
+    var x = compte || { email: '', nom: '', personne: 'maman', tableau: '' }, soi = !!compte && x.email === (S.etat.utilisateur || {}).email;
+    ui.fiche(compte ? 'Compte de ' + (x.nom || x.email) : 'Nouveau compte', function (f) {
+      var mail = ui.entree({ type: 'email', required: true, value: x.email, placeholder: 'adresse@gmail.com', disabled: soi }), nom = ui.entree({ required: true, value: x.nom });
+      var pers = ui.choixPersonnes({ valeur: x.personne, roles: ['parent'] });
       return h('form.pile', { onsubmit: function (e) {
         e.preventDefault();
-        S.enregistrer('UTILISATEURS', { email: mail.value.trim().toLowerCase(), nom: nom.value.trim(), personne: pers.valeur(), tableau: '' }, { message: 'Compte ajouté' });
+        var adresse = mail.value.trim().toLowerCase();
+        if (adresse !== x.email && S.table('UTILISATEURS').some(function (c) { return c.email === adresse; })) { u.toast('Cette adresse est déjà autorisée', { erreur: true }); return; }
+        S.enregistrer('UTILISATEURS', { email: adresse, nom: nom.value.trim(), personne: pers.valeur(), tableau: x.tableau || '' }, { message: compte ? 'Compte modifié' : 'Compte ajouté' });
+        if (compte && adresse !== x.email) S.supprimer('UTILISATEURS', x.email, { message: false });   // l'ancienne adresse est déconnectée aussitôt
         f.fermer();
-      } }, ui.champ('Adresse Google', mail), ui.champ('Prénom', nom), ui.champ('C\'est', pers), h('button.bouton.principal', { type: 'submit' }, 'Autoriser'));
+      } }, ui.champ('Adresse Google', mail, soi ? 'C\'est l\'adresse avec laquelle vous êtes connecté.' : 'À déclarer aussi dans Google Cloud, page Audience, « Utilisateurs de test ».'), ui.champ('Prénom', nom), ui.champ('C\'est', pers),
+        h('div.actions', compte && !soi ? h('button.bouton.danger', { type: 'button', onclick: function () { S.supprimer('UTILISATEURS', x.email, { message: 'Accès retiré' }); f.fermer(); } }, 'Retirer l\'accès') : null,
+          h('button.bouton.principal', { type: 'submit' }, compte ? 'Enregistrer' : 'Autoriser')));
     });
   }
 

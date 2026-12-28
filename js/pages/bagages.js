@@ -413,6 +413,6 @@
     });
   }
 
-  App.pages.bagages = { titre: 'Bagages', afficher: afficher, parent: 'plus', depuisOccurrence: depuisOccurrence, progression: progression };
+  App.pages.bagages = { editerDeplacement: editerDeplacement, titre: 'Bagages', afficher: afficher, parent: 'plus', depuisOccurrence: depuisOccurrence, progression: progression };
   App.pages.valises = { titre: 'Listes types', afficher: afficherValises, parent: 'plus', lireListe: lireListe };
 })(window.App);

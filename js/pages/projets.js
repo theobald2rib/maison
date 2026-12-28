@@ -146,5 +146,5 @@
     });
   }
 
-  App.pages.projets = { titre: 'Événements à organiser', afficher: afficher, parent: 'plus', progression: progression, MODELES: MODELES };
+  App.pages.projets = { titre: 'Événements à organiser', afficher: afficher, parent: 'plus', progression: progression, editer: editer, MODELES: MODELES };
 })(window.App);

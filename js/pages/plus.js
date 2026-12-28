@@ -11,7 +11,7 @@
         ['#/babysitter', '🧸', 'Fiche baby-sitter'], ['#/pensees', '💌', 'Petites pensées'], ['#/carnet', '📓', 'Mes notes'], ['#/mots', '💬', 'Mots d\'enfants']]],
       ['Prévoir', [
         ['#/echeances', '🗓', 'Échéances'], ['#/projets', '🎉', 'Fêtes et événements'], ['#/bagages', '🧳', 'Bagages'],
-        ['#/dressing', '👕', 'Dressing'], ['#/idees', '💡', 'Idées et films'], ['#/chantiers', '🛠', 'Chantiers']]]
+        ['#/dressing', '👕', 'Dressing'], ['#/idees', '💡', 'Idées et films'], ['#/chantiers', '🛠', 'Projets, chantiers']]]
     ];
     groupes.forEach(function (g) {
       zone.appendChild(h('h2.titre-plus', g[0]));

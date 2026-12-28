@@ -33,6 +33,7 @@
     var pour = a && !options.soi ? a.id : S.moi();
     ui.fiche('💌 Une pensée', function (f) {
       var z = h('textarea', { rows: 3, autofocus: true, placeholder: 'Un mot, un lien vers une chanson…' }), pieces = [], quand = '';
+      z.value = options.texte || '';
       var idees = h('div.filtres.idees-pensee'), qui = h('div.segments');
       function dessinerQui() {
         u.vider(qui); u.vider(idees);

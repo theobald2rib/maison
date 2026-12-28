@@ -307,6 +307,6 @@
     }));
   }
 
-  App.pages.chantiers = { titre: 'Chantiers', afficher: afficher, parent: 'plus', editer: editer, ouvrir: ouvrir, trouver: trouver, ouverts: ouverts, noter: noter, suiteTache: suiteTache,
+  App.pages.chantiers = { titre: 'Projets et chantiers', afficher: afficher, parent: 'plus', editer: editer, ouvrir: ouvrir, trouver: trouver, ouverts: ouverts, noter: noter, suiteTache: suiteTache,
     propositions: propositions, blocProposer: blocProposer, lireEtapes: lireEtapes, devinerCategorie: devinerCategorie };
 })(window.App);
