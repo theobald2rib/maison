@@ -79,6 +79,10 @@ var Moteur = (function () {
       idees: (d.IDEES || []).filter(function (x) { return !oui(x.fait) && estDate(x.periode_du); }),
       ouverts: (d.OUVERTS || []).filter(function (o) { return !oui(o.fini) && estDate(String(o.ouvert_le).slice(0, 10)); })
     };
+    // Précisions données d'un geste sur un titre de TAC : { "sambo d": "ecole" | "pas_ecole" | "repere" | "invitation" }
+    c.titres = {};
+    try { c.titres = JSON.parse(((d.REGLAGES || []).filter(function (r) { return r.id === 'titres_tac'; })[0] || {}).valeur || '{}') || {}; } catch (e) { c.titres = {}; }
+    if (!c.types.some(function (t) { return t.id === 'repere'; })) c.types.push({ id: 'repere', nom: 'Anniversaire ou fête (repère)', icone: '🎂', mots: '' });
     c.parId = {};
     c.personnes.forEach(function (p) { c.parId[p.id] = p; });
     c.typeParId = {};
@@ -148,6 +152,8 @@ var Moteur = (function () {
 
   function detecterType(titre, c) {
     var t = norm(titre);
+    if (/^pas\s/.test(t)) return 'absence';                          // « PAS caté P !! »
+    if (/^trajets?\s/.test(t) && !/voiture|train/.test(t)) return 'trajet';   // « Trajets enfants Theobald »
     for (var i = 0; i < c.types.length; i++) {
       if (liste(c.types[i].mots).some(function (m) { return contientMot(t, m); })) return c.types[i].id;
     }
@@ -171,6 +177,45 @@ var Moteur = (function () {
     var ref = estDate(depuis) ? lundi(depuis) : '2026-01-05';
     var semaines = Math.round(ecart(ref, lundi(date)) / 7);
     return ((semaines % n) + n) % n === 0;
+  }
+
+  /* ---------- Repères et activités pendant l'école ---------- */
+
+  /** « Sambo D (jogging) -> gourde » et « Sambo D » sont la même activité. */
+  function cleTitre(titre) { return norm(String(titre || '').split(/\s*->\s*/)[0].replace(/\([^)]*\)?/g, ' ').replace(/\s-\s.*$/, ' ')).replace(/[^a-z0-9]+/g, ' ').trim(); }
+
+  /** Anniversaire de la famille, de baptême, saint du jour : on le voit, il ne demande rien. Une invitation, si. */
+  function estRepere(titre, debut, fin, c) {
+    var t = norm(titre), choix = c.titres[cleTitre(titre)];
+    if (choix === 'repere') return true;
+    if (choix === 'invitation') return false;
+    if (/^(St|Ste|Saint|Sainte)[\s-][A-ZÀ-Ý][A-Za-zÀ-ÿ-]+\s*!*$/.test(String(titre).trim())) return true;
+    if (!/(^|\s)(anniv|anniversaire)(\s|$)/.test(t)) return false;
+    if (/bapteme|mariage|deces/.test(t)) return true;
+    if (/invit|(^|\s)chez\s|gouter/.test(t)) return false;
+    if (initialesDuTitre(titre, c).some(function (id) { return c.parId[id] && c.parId[id].role === 'enfant'; })) return false;   // « Anniv Paul D » : D est invité
+    return !(debut >= '13:30' && fin && minutes(fin) - minutes(debut) >= 90);
+  }
+
+  /** L'enfant est-il censé être à l'école à cette heure ? 'ecole', 'ferme' (vacances, férié) ou ''. Une demi-heure de souplesse : « Piscine D » à 8 h 15. */
+  function aEcole(id, date, debut, fin, c) {
+    var d = minutes(debut), f = fin ? minutes(fin) : d, js = jourSemaine(date);
+    var a = c.activites.filter(function (x) {
+      return x.type === 'ecole' && x.debut && x.fin && liste(x.jours).map(Number).indexOf(js) >= 0 && individus(x.personnes, c).indexOf(id) >= 0 &&
+        (!estDate(x.du) || date >= x.du) && (!estDate(x.au) || date <= x.au) && d >= minutes(x.debut) - 30 && f <= minutes(x.fin) + 15 && d < minutes(x.fin);
+    })[0];
+    return a ? (ferie(date) || enPeriodeFermee(date, a.ferme_pendant || 'ecole', c) ? 'ferme' : 'ecole') : '';
+  }
+  var TYPES_ECOLE = ['sport', 'activite', 'sortie'];
+  function situerEcole(o, c, repete) {
+    var enfants = o.personnes.filter(function (id) { return c.parId[id] && c.parId[id].role === 'enfant'; }), choix = c.titres[cleTitre(o.titre)];
+    if (!enfants.length || choix === 'pas_ecole') return o;
+    if (choix !== 'ecole' && (TYPES_ECOLE.indexOf(o.type) < 0 || o.journee || !o.debut)) return o;
+    var ou = o.debut ? enfants.map(function (id) { return aEcole(id, o.date, o.debut, o.fin, c); }) : [];
+    if (choix === 'ecole' || (ou.length && ou.every(function (x) { return x === 'ecole'; }))) o.scolaire = true;
+    // Série hebdomadaire qui continue pendant les vacances : pas d'école, pas de sambo
+    if ((repete || choix === 'ecole') && (ou.some(function (x) { return x === 'ferme'; }) || (choix === 'ecole' && (ferie(o.date) || enPeriodeFermee(o.date, 'ecole', c))))) { o.annule = true; o.notes_occ = o.notes_occ || 'Pas d\'école ce jour-là'; }
+    return o;
   }
 
   /* ---------- Occurrences d'événements ---------- */
@@ -246,12 +291,12 @@ var Moteur = (function () {
       if (e.tac_id) tacInternes[e.tac_id] = true;
       var fin = estDate(e.date_fin) ? e.date_fin : e.date;
       if (!estDate(e.date) || fin < du || e.date > au) return;
-      res.push(occurrence({
+      res.push(situerEcole(occurrence({
         ref: 'ev:' + e.id, source: 'interne', source_id: e.id, titre: e.titre,
         type: e.type || detecterType(e.titre, c), date: e.date, date_fin: e.date_fin, debut: e.debut || '', fin: e.fin || '',
         journee: oui(e.journee) || !e.debut, personnes: individus(e.personnes, c), lieu: e.lieu || '',
         conducteur: e.conducteur || '', conducteur_retour: e.conducteur || '', notes: e.notes || '', tac_id: e.tac_id || ''
-      }, c));
+      }, c), c, false));
     });
     c.projets.forEach(function (x) {
       if (x.date < du || x.date > au) return;
@@ -268,6 +313,8 @@ var Moteur = (function () {
         journee: !e.rdv_heure, personnes: individus(e.personnes, c), lieu: '', conducteur: '', conducteur_retour: '', notes: e.notes || ''
       }, c));
     });
+    var serie = {};
+    c.tac.forEach(function (e) { var k = cleTitre(e.titre) + '|' + (estDate(e.date) ? jourSemaine(e.date) : ''); serie[k] = (serie[k] || 0) + 1; });
     c.tac.forEach(function (e) {
       if (tacInternes[e.id]) return;   // créé depuis l'outil : la version interne est plus complète
       var fin = estDate(e.date_fin) ? e.date_fin : e.date;
@@ -279,14 +326,18 @@ var Moteur = (function () {
         cond = adultes.join(',');
         pers = pers.filter(function (id) { return adultes.indexOf(id) < 0; });
       }
-      var morceaux = String(e.titre).split(/\s*->\s*/);
-      res.push(occurrence({
+      var morceaux = String(e.titre).split(/\s*->\s*/), repere = estRepere(principal, e.journee ? '' : e.debut || '', e.fin || '', c);
+      if (repere) type = 'repere';
+      // « Sambo D (Jogging / baskets) », « Rugby D - baskets + jogging » : les affaires à prévoir
+      var aff = type === 'sport' ? principal.match(/\(([^)]{4,})\)?/) || principal.match(/\s-\s(.{4,})$/) : null;
+      res.push(situerEcole(occurrence({
         ref: 'tac:' + e.id + ':' + e.date, source: 'tac', source_id: e.id, titre: e.titre,
-        type: type, date: e.date, date_fin: e.date_fin, debut: e.debut || '', fin: e.fin || '',
-        journee: !!e.journee || !e.debut, personnes: pers, lieu: e.lieu || '',
+        type: type, date: e.date, date_fin: e.date_fin, debut: repere ? '' : e.debut || '', fin: repere ? '' : e.fin || '', debut_tac: e.debut || '', fin_tac: e.fin || '', journee_tac: !!e.journee || !e.debut,
+        affaires: aff ? aff[1].split(/\s*[\/+,]\s*/).map(function (x) { return x.trim().replace(/^[A-Z](?=[a-zà-ÿ])/, function (m) { return m.toLowerCase(); }); }).filter(Boolean).join(', ') : '',
+        journee: repere || !!e.journee || !e.debut, personnes: pers, lieu: e.lieu || '',
         conducteur: cond, conducteur_retour: cond, notes: '', couleur_tac: e.couleur || '',
         consignes: morceaux.length > 1 ? morceaux.slice(1).join(' ; ') : ''
-      }, c));
+      }, c), c, serie[cleTitre(e.titre) + '|' + (estDate(e.date) ? jourSemaine(e.date) : '')] > 1));
     });
     return res;
   }
@@ -339,7 +390,7 @@ var Moteur = (function () {
       jours: joursConcernes ? enumerer(joursConcernes.map(jourCourt)) : (occ ? jourCourt(occ.date) : '')
     };
     return {
-      id: cle, titre: remplir(r.titre, v), date: date, heure: r.heure || '', limite: oui(r.limite),
+      id: cle, titre: remplir(r.titre, v) + (occ && occ.affaires && liste(r.types).indexOf('sport') >= 0 ? ' : ' + occ.affaires : ''), date: date, heure: r.heure || '', limite: oui(r.limite),
       domaine: r.domaine || '', responsable_regle: alternance(r, date) || r.responsable || '', personnes: personnes,
       source: 'regle', regle: r.id, ev: occ ? occ.ref : '', ev_date: occ ? occ.date : '', rappel_tac: oui(r.rappel_tac),
       conducteur: occ ? occ.conducteur : '', privee: r.privee || '', moment: r.moment || '', routine: oui(r.routine)
@@ -349,7 +400,9 @@ var Moteur = (function () {
   function appliquerRegleEvenement(r, occs, c, sortie) {
     var types = liste(r.types), sauf = liste(r.sauf_types), mots = liste(r.mots), decal = +r.decalage || 0;
     occs.forEach(function (o) {
-      if (o.annule || o.type === 'a_faire' || o.type === 'trajet' || o.type === 'conges') return;
+      if (o.annule || o.type === 'a_faire' || o.type === 'trajet' || o.type === 'conges' || o.type === 'repere') return;
+      if (o.scolaire && r.pendant) return;   // à l'école : personne à prévenir
+      if (/pique-nique/.test(norm(r.titre)) && !o.journee && o.debut && o.fin && (o.debut > '12:30' || o.fin < '12:30')) return;   // sortie d'une heure
       if (types.length && types.indexOf(o.type) < 0) return;
       if (sauf.indexOf(o.type) >= 0) return;
       if (mots.length && !mots.some(function (m) { return contientMot(norm(o.titre), m); })) return;
@@ -694,7 +747,7 @@ var Moteur = (function () {
       var malades = enfantsDe(m, c);
       occs.forEach(function (x) {
         if (x === m || x.type === 'malade' || x.annule || x.date !== x.date_fin || x.date < m.date || x.date > m.date_fin) return;
-        if (x.type === 'voyage' || x.type === 'longtrajet' || x.type === 'conges') return;
+        if (x.type === 'voyage' || x.type === 'longtrajet' || x.type === 'conges' || x.type === 'repere' || x.scolaire) return;
         var touches = x.personnes.filter(function (p) { return malades.indexOf(p) >= 0; });
         if (!touches.length) return;
         touches.forEach(function (p) { retires[x.ref + '|' + p] = true; });
@@ -780,13 +833,14 @@ var Moteur = (function () {
           personnes: enfantsDe(o, c), titre: o.titre, lieu: o.lieu, source: o.source, occ: o });
         return;
       }
+      if (o.type === 'repere' || (o.scolaire && (!o.conducteur || o.conducteur === '-'))) return;   // repère, ou activité pendant l'école : pas de trajet
       var enfants = enfantsDe(o, c);
       if (!enfants.length) return;
       // Les activités régulières (école, crèche…) ont toujours leurs trajets, pour la grille de la semaine ;
       // l'alerte « qui fait le trajet ? » ne concerne que les types où un enfant doit être accompagné.
       if (!o.besoin_conduite && !o.conducteur && !o.depart && o.source !== 'activite') return;
       // Sport ou sortie pendant le temps scolaire (« Rugby D » à 9 h) : pas de trajet à faire
-      if (o.source !== 'activite' && enfants.every(function (id) {
+      if (o.source !== 'activite' && TYPES_ECOLE.concat(['ecole', 'autre', 'gouter']).indexOf(o.type) >= 0 && c.titres[cleTitre(o.titre)] !== 'pas_ecole' && enfants.every(function (id) {
         return occs.some(function (a) { return a.source === 'activite' && (a.type === 'ecole' || a.type === 'creche') && !a.annule && a.date === o.date &&
           a.personnes.indexOf(id) >= 0 && couvre(a, [o.debut, o.fin || o.debut]); });
       })) return;
@@ -1107,7 +1161,7 @@ var Moteur = (function () {
   }
 
   return {
-    notifications: notifications, NOTIF_DEFAUT: NOTIF_DEFAUT, lireDatesCouple: lireDatesCouple,
+    cleTitre: cleTitre, notifications: notifications, NOTIF_DEFAUT: NOTIF_DEFAUT, lireDatesCouple: lireDatesCouple,
     ferie: ferie, repasPeriode: repasPeriode, LIEUX: LIEUX, groupeRepas: groupeRepas, prochaineEcheance: prochaineEcheance, ajouterMois: ajouterMois,
     dateCorrespond: function (r, d) { return dateCorrespond(r, d); },
     calculer: calculer, apercu: apercu, decrire: decrire, detecterType: function (titre, d) { return detecterType(titre, contexte(d)); },

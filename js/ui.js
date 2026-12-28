@@ -456,12 +456,15 @@
         h('p', h('b', D.jourLong(o.date)), ' · ', heures(o)),
         o.personnes.length ? h('p', h('b', 'Pour : '), T.enumerer(o.personnes.map(S.nom))) : h('p.aide', o.source === 'tac' ? 'Personne reconnue : associez la couleur TAC dans Personnes, ou ajoutez un prénom dans le titre.' : ''),
         o.lieu ? h('p', h('b', 'Lieu : '), o.lieu) : null,
+        o.affaires ? h('p', h('b', 'À prévoir : '), o.affaires) : null,
+        o.scolaire ? h('p', '🏫 Pendant l\'école : pas de trajet, personne à prévenir.') : o.type === 'repere' ? h('p', '🎂 Simple repère : aucune tâche.') : null,
         h('p.aide', o.source === 'tac' ? 'Vient de l\'agenda TAC.' : o.source === 'activite' ? 'Activité régulière.' : 'Saisi dans l\'outil' + (o.tac_id ? ', recopié dans TAC.' : '.'))));
       if (o.source === 'tac') {
         c.appendChild(champ('Pour qui (dans l\'outil)', choixPersonnes({ multiple: true, valeur: o.personnes,
           onchange: function (v) { S.majOccurrence(o.ref, { personnes: v || '' }); } })));
       }
-      if ((o.besoin_conduite || o.conducteur || o.conducteur_retour) && o.source === 'interne') {
+      if (o.scolaire || o.type === 'repere') { /* pas de trajet */ }
+      else if ((o.besoin_conduite || o.conducteur || o.conducteur_retour) && o.source === 'interne') {
         c.appendChild(champ('Qui fait le trajet ?', choixPersonnes({ valeur: o.conducteur === '-' ? '' : o.conducteur, roles: ['parent', 'aide', 'proche'], avecAutre: true, avecVide: true, libelleVide: 'Pas de trajet',
           onchange: function (v) { S.enregistrer('EVENEMENTS', { id: o.source_id, conducteur: v || '-' }, { message: v ? 'Trajet : ' + S.nom(v) : 'Pas de trajet' }); } })));
       } else if (o.besoin_conduite || o.conducteur || o.conducteur_retour) {
@@ -483,6 +486,21 @@
         c.appendChild(h('div.taches', liees.map(function (t) { return ligneTache(t, { jour: true }); })));
       }
       var actions = h('div.actions');
+      if (o.source === 'tac') {
+        var precis = function (valeur, message) {
+          var r = S.table('REGLAGES').find(function (x) { return x.id === 'titres_tac'; }), t = {};
+          try { t = JSON.parse((r || {}).valeur || '{}') || {}; } catch (e) { t = {}; }
+          t[Moteur.cleTitre(o.titre)] = valeur;
+          S.enregistrer('REGLAGES', { id: 'titres_tac', valeur: JSON.stringify(t) }, { message: message }); f.fermer();
+        };
+        if (o.type === 'repere') {
+          actions.appendChild(h('button.bouton', { onclick: function () { f.fermer(); App.pages.projets.editer({ genre: 'anniversaire', nom: o.titre, date: o.date, personnes: '' }); } }, '🎉 Organiser une fête'));
+          actions.appendChild(h('button.bouton.discret', { onclick: function () { precis('invitation', 'Compris : c\'est une invitation'); } }, 'C\'est une invitation'));
+        } else if (o.type === 'anniversaire') actions.appendChild(h('button.bouton.discret', { onclick: function () { precis('repere', 'Compris : simple repère, sans tâche'); } }, '🎂 Simple rappel, sans tâche'));
+        else if (o.scolaire) actions.appendChild(h('button.bouton.discret', { onclick: function () { precis('pas_ecole', 'Compris : hors de l\'école'); } }, 'Ce n\'est pas pendant l\'école'));
+        else if (['sport', 'activite', 'sortie', 'autre'].indexOf(o.type) >= 0 && o.personnes.some(function (id) { return (S.personne(id) || {}).role === 'enfant'; }))
+          actions.appendChild(h('button.bouton.discret', { onclick: function () { precis('ecole', 'Compris : pendant l\'école, à chaque fois'); } }, '🏫 C\'est pendant l\'école'));
+      }
       if (/baby|nounou|garde/i.test(o.titre) || o.type === 'babysitting' || o.type === 'sortie_parents') actions.appendChild(h('a.bouton', { href: '#/babysitter?d=' + o.date + (o.fin ? '&r=' + o.fin : ''), onclick: function () { f.fermer(); } }, '🌙 Fiche baby-sitter'));
       if ((o.type === 'voyage' || o.type === 'longtrajet') && App.pages.bagages) actions.appendChild(h('button.bouton', { onclick: function () { f.fermer(); App.pages.bagages.depuisOccurrence(o); } }, '🧳 Bagages'));
       if (o.source === 'projet') actions.appendChild(h('a.bouton', { href: '#/projets?id=' + o.source_id, onclick: function () { f.fermer(); } }, '🎉 Ouvrir la préparation'));
@@ -502,7 +520,7 @@
           actions.appendChild(h('button.bouton', { onclick: function () {
             f.fermer();
             ajoutRapide({ mode: 'evenement', evenement: { id: '', tac_seul: o.source_id, titre: o.titre, type: o.type, date: o.date, date_fin: o.date_fin !== o.date ? o.date_fin : '',
-              debut: o.debut, fin: o.fin, journee: o.journee ? 'oui' : '', personnes: o.personnes.join(','), conducteur: o.conducteur, lieu: o.lieu, notes: '' } });
+              debut: o.debut_tac || o.debut, fin: o.fin_tac || o.fin, journee: (o.type === 'repere' ? o.journee_tac : o.journee) ? 'oui' : '', personnes: o.personnes.join(','), conducteur: o.conducteur, lieu: o.lieu, notes: '' } });
           } }, '✎ Modifier'));
           var conf = h('button.bouton.danger', { onclick: function () {
             if (!conf.dataset.ok) { conf.dataset.ok = '1'; conf.textContent = 'Confirmer : supprimer de TAC'; return; }
@@ -534,7 +552,7 @@
 
   function ajoutRapide(options) {
     options = options || {};
-    var MODES = [['note', '✏️ Note'], ['tache', '✓ Tâche'], ['evenement', '📅 RDV'], ['course', '🛒 Course']];
+    var MODES = [['note', '✏️ Libre'], ['tache', '✓ Tâche'], ['evenement', '📅 RDV'], ['course', '🛒 Course']];
     var mode = options.mode === 'rappel' ? 'tache' : (options.mode || (options.evenement ? 'evenement' : 'note'));
     fiche(options.evenement ? (options.evenement.id || options.evenement.tac_seul ? 'Modifier l\'événement' : 'Nouvel événement') : 'Ajouter', function (f) {
       var c = h('div.pile');
@@ -543,7 +561,18 @@
       MODES.forEach(function (m) {
         onglets.appendChild(h('button' + (mode === m[0] ? '.actif' : ''), { type: 'button', onclick: function () { mode = m[0]; dessiner(); } }, m[1]));
       });
-      if (!options.evenement) c.appendChild(onglets);
+      if (!options.evenement) {
+        c.appendChild(onglets);
+        // Le reste s'ouvre dans sa propre fiche, avec le texte déjà écrit
+        var P = App.pages, autres = [
+          ['📓', 'Note', function (t) { P.carnet.editer({ texte: t }); }], ['💌', 'Pensée', function (t) { P.pensees.ecrire({ texte: t }); }],
+          ['💡', 'Idée', function (t) { P.idees.editer({ titre: t }); }], ['🛠', 'Projet', function (t) { P.chantiers.editer({ titre: t }); }],
+          ['🎉', 'Fête', function (t) { P.projets.editer({ nom: t }); }], ['🧳', 'Voyage', function (t) { P.bagages.editerDeplacement({ nom: t }); }],
+          ['🎬', 'Film', function (t) { P.idees.editer({ titre: t, genre: 'film' }); }], ['💬', 'Mot d\'enfant', function (t) { P.mots.editer({ texte: t }); }]];
+        if (!options.message) c.appendChild(h('div.autres-ajouts', autres.map(function (x) {
+          return h('button', { type: 'button', onclick: function () { var a = zone.querySelector('[autofocus]'), t = a && a.value ? a.value.trim() : ''; f.fermer(); x[2](t); } }, h('span', x[0]), x[1]);
+        })));
+      }
       c.appendChild(zone);
       function dessiner() {
         Array.prototype.forEach.call(onglets.children, function (b, i) { b.classList.toggle('actif', MODES[i][0] === mode); });
