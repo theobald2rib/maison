@@ -148,7 +148,7 @@
           } else grille.appendChild(jp);
         } else {
           grille.appendChild(h('section.jour' + (d === auj ? '.aujourdhui' : ''), { id: 'j-' + d },
-            h('div.tete-jour', tete,
+            h('div.tete-jour', tete, App.pages.petits.puceMeteo(d),
               h('button.icone.ajout-jour', { 'aria-label': 'Ajouter le ' + D.jourCourt(d), onclick: function () { ui.ajoutRapide({ date: d }); } }, '+')),
             corps));
         }

@@ -231,10 +231,40 @@
 
   /* ---------- Météo ---------- */
 
-  var meteo = null, meteoLe = 0;
-  function lireMeteo() {
-    if (!meteo || Date.now() - meteoLe > 3600000) { meteoLe = Date.now(); meteo = App.api.appel('Meteo_lire'); meteo.catch(function () { meteoLe = 0; }); }
-    return meteo;
+  var meteos = {};
+  /** lieu vide : la ville habituelle. */
+  function lireMeteo(lieu) {
+    var k = lieu || '', m = meteos[k];
+    if (!m || Date.now() - m.le > 3600000) { m = meteos[k] = { le: Date.now(), p: App.api.appel('Meteo_lire', lieu ? { lieu: lieu } : {}) }; m.p.catch(function () { delete meteos[k]; }); }
+    return m.p;
+  }
+  /** « 12 rue X, 56170 Quiberon, France » : Quiberon. */
+  function ville(adresse) {
+    var l = String(adresse || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean), cp = l.find(function (x) { return /\b\d{5}\b/.test(x); });
+    return (cp ? cp.replace(/.*\b\d{5}\b/, '') : l[0] || '').trim();
+  }
+  /** Où je suis ce jour-là : choisi à la main, sinon la ville du voyage ou du déplacement en cours. Vide : à la maison. */
+  function lieuDuJour(date) {
+    var ici = u.pref('meteo_ici'), moi = S.moi(), donnees = S.donnees();
+    if (ici && ici.lieu && date <= ici.jusqu && date >= ici.du) return ici.lieu;
+    var v = S.table('DEPLACEMENTS').find(function (x) { return x.lieu && x.du <= date && (x.au || x.du) >= date && Moteur.individus(x.personnes || 'famille', donnees).indexOf(moi) >= 0; });
+    if (v) return ville(v.lieu);
+    var mots = T.liste((S.table('TYPES').find(function (x) { return x.id === 'longtrajet'; }) || {}).mots).filter(function (x) { return /^[A-ZÀ-Ý]/.test(x); });
+    var o = S.calcul(date, date).occurrences.find(function (x) { return !x.annule && ['voyage', 'longtrajet', 'deplacement'].indexOf(x.type) >= 0 && (x.journee || x.date !== x.date_fin) && x.personnes.indexOf(moi) >= 0; });
+    if (!o) return '';
+    return o.lieu ? ville(o.lieu) : mots.find(function (m) { return T.norm(o.titre).indexOf(T.norm(m)) >= 0; }) || '';
+  }
+  /** La météo d'un jour, là où l'on est ; ville inconnue : celle de la maison. */
+  function meteoDu(date) {
+    var lieu = lieuDuJour(date);
+    return lireMeteo(lieu).catch(function (e) { if (!lieu) throw e; return lireMeteo(''); }).then(function (m) { return { m: m, lieu: lieu, j: (m.jours || []).find(function (x) { return x.date === date; }) }; });
+  }
+  /** Petit repère dans l'en-tête d'un jour de la semaine. */
+  function puceMeteo(date) {
+    var s = h('a.puce-meteo', { hidden: true, href: '#/meteo' }), auj = D.aujourdhui();
+    if (date < auj || date > D.ajouterJours(auj, 9)) return s;
+    meteoDu(date).then(function (x) { if (!x.j) return; s.hidden = false; s.title = x.m.lieu; s.textContent = icone(x.j.code) + ' ' + Math.round(x.j.max) + '°'; }, function () {});
+    return s;
   }
   function icone(code) { return code <= 1 ? '☀️' : code <= 2 ? '🌤' : code <= 3 ? '☁️' : code <= 48 ? '🌫' : code >= 95 ? '⛈' : (code >= 71 && code <= 77) || code === 85 || code === 86 ? '❄️' : '🌧'; }
   function conseils(j) {
@@ -248,8 +278,8 @@
   }
   function blocMeteo(date) {
     var b = h('div.meteo', { hidden: true });
-    lireMeteo().then(function (m) {
-      var j = (m.jours || []).find(function (x) { return x.date === date; });
+    meteoDu(date).then(function (r) {
+      var m = r.m, j = r.j;
       if (!j) return;
       var c = conseils(j).join(', ');
       b.hidden = false;
@@ -293,38 +323,58 @@
   /** Une ligne dans « Ma journée » ; un toucher ouvre le détail. */
   function ligneMeteo(date) {
     var b = h('details.bloc.meteo-jour', { hidden: true });
-    lireMeteo().then(function (m) {
-      var j = (m.jours || []).find(function (x) { return x.date === date; });
+    if (date < D.aujourdhui() || date > D.ajouterJours(D.aujourdhui(), 9)) return b;
+    meteoDu(date).then(function (r) {
+      var m = r.m, j = r.j;
       if (!j || !j.lever) return;   // serveur pas encore à jour : rien
       var hr = date === D.aujourdhui() ? new Date().getHours() : 0, d = hr < 18 ? momentDehors(j, hr) : null, c = conseils(j)[0];
       b.hidden = false;
-      b.appendChild(h('summary', h('span', icone(j.code) + ' ', h('b', Math.round(j.min) + ' à ' + Math.round(j.max) + '°'), h('span.meta', [c, d ? 'dehors ' + d.de + '–' + d.a + ' h' : j.pluie >= 50 ? 'pluie ' + j.pluie + ' %' : ''].filter(Boolean).map(function (x) { return ' · ' + x; }).join(''))), h('span.chevron', '▾')));
+      b.appendChild(h('summary', h('span', (r.lieu ? '📍 ' + m.lieu + ' ' : '') + icone(j.code) + ' ', h('b', Math.round(j.min) + ' à ' + Math.round(j.max) + '°'), h('span.meta', [c, d ? 'dehors ' + d.de + '–' + d.a + ' h' : j.pluie >= 50 ? 'pluie ' + j.pluie + ' %' : ''].filter(Boolean).map(function (x) { return ' · ' + x; }).join(''))), h('span.chevron', '▾')));
       b.appendChild(carteMeteo(m, j)); b.appendChild(h('a.lien', { href: '#/meteo' }, 'Toute la semaine ›'));
     }, function () { /* hors connexion */ });
     return b;
   }
+  /** Changer de lieu pour quelques jours, sur ce téléphone seulement. */
+  function choisirLieu() {
+    var ici = u.pref('meteo_ici') || {}, auj = D.aujourdhui();
+    ui.fiche('📍 Où êtes-vous ?', function (f) {
+      var v = ui.entree({ value: ici.jusqu >= auj ? ici.lieu : '', placeholder: 'Ville, en France ou ailleurs', autofocus: true, required: true }), j = ui.entree({ type: 'date', min: auj, value: ici.jusqu >= auj ? ici.jusqu : D.ajouterJours(auj, 1) });
+      return h('form.pile', { onsubmit: function (e) {
+        e.preventDefault();
+        lireMeteo(v.value.trim()).then(function (m) { u.pref('meteo_ici', { lieu: v.value.trim(), du: auj, jusqu: j.value || auj }); f.fermer(); u.toast('Météo de ' + m.lieu); App.app.redessiner(); }, function (x) { u.toast(x.message, { erreur: true }); });
+      } }, ui.champ('Ville', v), ui.champ('Jusqu\'au', j, 'Ensuite, la météo de la maison revient toute seule.'),
+        h('div.actions', ici.lieu ? h('button.bouton', { type: 'button', onclick: function () { u.pref('meteo_ici', {}); f.fermer(); App.app.redessiner(); } }, 'Je suis rentré') : null, h('button.bouton.principal', { type: 'submit' }, 'Voir cette météo')));
+    });
+  }
+  function ligneJour(j) { return h('a.jour-meteo', { href: '#/journee?d=' + j.date }, h('span', D.jourCourt(j.date)), h('span', icone(j.code)), h('b', Math.round(j.min) + ' à ' + Math.round(j.max) + '°'), h('span.meta', [j.pluie >= 30 ? 'pluie ' + j.pluie + ' %' : '', conseils(j)[0]].filter(Boolean).join(' · '))); }
   App.pages.meteo = { titre: 'Météo', parent: 'plus', statique: true, afficher: function (zone) {
-    zone.appendChild(h('div.entete-page', h('div', h('h1', 'Météo'), h('p.sous-titre', 'Que mettre, et quand sortir'))));
+    var auj = D.aujourdhui(), lieuAuj = lieuDuJour(auj);
+    zone.appendChild(h('div.entete-page', h('div', h('h1', 'Météo'), h('p.sous-titre', 'Que mettre, et quand sortir')), h('div.actions-entete', h('button.bouton.discret', { onclick: choisirLieu }, '📍 Autre lieu'))));
+    S.table('DEPLACEMENTS').filter(function (x) { return x.lieu && x.du > auj && x.du <= D.ajouterJours(auj, 9); }).forEach(function (x) {
+      var b = h('section.bloc', { hidden: true }); zone.appendChild(b);
+      lireMeteo(ville(x.lieu)).then(function (m) {
+        var l = m.jours.filter(function (j) { return j.date >= x.du && j.date <= (x.au || x.du); }); if (!l.length) return;
+        b.hidden = false; b.appendChild(h('h2', '🧳 ' + x.nom, h('span.compte', m.lieu))); l.forEach(function (j) { b.appendChild(ligneJour(j)); });
+      }, function () {});
+    });
     var z = h('div', h('p.calme', 'Chargement…')); zone.appendChild(z);
-    lireMeteo().then(function (m) {
+    lireMeteo(lieuAuj).catch(function (e) { if (!lieuAuj) throw e; return lireMeteo(''); }).then(function (m) {
       u.vider(z);
       if (!m.jours.length) { z.appendChild(h('p.calme', 'La météo est coupée dans Personnes et réglages.')); return; }
       m.jours.slice(0, 2).forEach(function (j, i) { z.appendChild(h('section.bloc', h('h2', i ? 'Demain' : 'Aujourd\'hui', h('span.compte', m.lieu)), carteMeteo(m, j))); });
-      if (m.jours.length > 2) z.appendChild(h('section.bloc', h('h2', 'Les jours suivants'), m.jours.slice(2).map(function (j) {
-        return h('div.jour-meteo', h('span', D.jourCourt(j.date)), h('span', icone(j.code)), h('b', Math.round(j.min) + ' à ' + Math.round(j.max) + '°'), h('span.meta', [j.pluie >= 30 ? 'pluie ' + j.pluie + ' %' : '', conseils(j)[0]].filter(Boolean).join(' · ')));
-      })));
+      if (m.jours.length > 2) z.appendChild(h('section.bloc', h('h2', 'Les jours suivants'), m.jours.slice(2).map(ligneJour)));
       z.appendChild(h('p.aide', 'Données Open-Meteo pour ' + m.lieu + '. La ville se change dans ', h('a.lien', { href: '#/reglages' }, 'Personnes et réglages'), '.'));
     }, function (e) { u.vider(z); z.appendChild(h('p.calme', 'Météo indisponible : ' + e.message)); });
   } };
 
   function reglageMeteo() {
     var ville = reglage('meteo_lieu'), e = ui.entree({ value: ville === 'non' ? '' : ville, placeholder: 'Ville habituelle' });
-    function garder(v) { S.enregistrer('REGLAGES', { id: 'meteo_lieu', valeur: v }, { message: false }); meteoLe = 0; }
+    function garder(v) { S.enregistrer('REGLAGES', { id: 'meteo_lieu', valeur: v }, { message: false }); meteos = {}; }
     e.addEventListener('change', function () { garder(e.value.trim()); setTimeout(function () { lireMeteo().then(function (m) { u.toast('Météo de ' + m.lieu); }, function (x) { u.toast(x.message, { erreur: true }); }); }, 1500); });
-    return h('section.bloc', h('h2', '🌦 Météo'), h('p.aide', 'Affichée dans « Ma journée », « Ce soir » et les bilans, avec ce qu\'il faut mettre. Changez de ville pendant les vacances. Données Open-Meteo.'),
+    return h('section.bloc', h('h2', '🌦 Météo'), h('p.aide', 'Affichée dans « Ma journée », « Ce soir » et les bilans, avec ce qu\'il faut mettre. Pendant un voyage, elle suit la ville du voyage. Données Open-Meteo.'),
       ui.champ('Ville', e), h('label.case', h('input', { type: 'checkbox', checked: ville === 'non', onchange: function (x) { garder(x.target.checked ? 'non' : e.value.trim()); } }), ' Ne pas afficher la météo'));
   }
 
   App.pages.petits = { estVocal: estVocal, lecture: lecture, enregistrerVocal: enregistrerVocal, blocPhotos: blocPhotos, ajouterPhoto: ajouterPhoto, imagePhoto: imagePhoto, extraire: extraire, recevoir: recevoir, lirePartage: lirePartage, coller: coller,
-    alleger: alleger, allegee: allegee, blocMerci: blocMerci, blocMeteo: blocMeteo, ligneMeteo: ligneMeteo, momentDehors: momentDehors, conseils: conseils, reglageMeteo: reglageMeteo };
+    alleger: alleger, allegee: allegee, blocMerci: blocMerci, blocMeteo: blocMeteo, ligneMeteo: ligneMeteo, puceMeteo: puceMeteo, lieuDuJour: lieuDuJour, ville: ville, momentDehors: momentDehors, conseils: conseils, reglageMeteo: reglageMeteo };
 })(window.App);

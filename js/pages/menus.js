@@ -35,22 +35,6 @@
     }
   }
 
-  /** Mode « un seul menu pour tous » : vrai s'il existe une ligne « tous » pour ce repas. */
-  function unifie(date, repas) { return !!menu(date, repas, 'tous'); }
-
-  function basculer(date, repas) {
-    if (unifie(date, repas)) {
-      var t = menu(date, repas, 'tous');
-      ['enfants', 'parents'].forEach(function (g) { S.enregistrer('MENUS', { id: idMenu(date, repas, g), date: date, repas: repas, pour: g, plat: t.plat, plat_id: t.plat_id }, { message: false }); });
-      S.supprimer('MENUS', t.id, { message: false });
-    } else {
-      var e = menu(date, repas, 'enfants'), p = menu(date, repas, 'parents');
-      var plat = (e && e.plat) || (p && p.plat) || '';
-      S.enregistrer('MENUS', { id: idMenu(date, repas, 'tous'), date: date, repas: repas, pour: 'tous', plat: plat || '…', plat_id: e ? e.plat_id : '' }, { message: false });
-      [e, p].forEach(function (x) { if (x) S.supprimer('MENUS', x.id, { message: false }); });
-    }
-  }
-
   function derniereFois() {
     var d = {};
     S.table('MENUS').forEach(function (m) {
@@ -80,13 +64,11 @@
         h('a.bouton.icone', { href: '#/menus?d=' + D.ajouterJours(lun, -7), 'aria-label': 'Semaine précédente' }, '‹'),
         h('div', h('h1', 'Menus'), h('p.sous-titre', 'Semaine du ' + d1.getDate() + ' ' + D.MOIS[d1.getMonth()])),
         h('a.bouton.icone', { href: '#/menus?d=' + D.ajouterJours(lun, 7), 'aria-label': 'Semaine suivante' }, '›')),
-      h('div.actions-entete',
-        h('a.bouton.discret', { href: '#/plats' }, '📖 Menus habituels'),
-        h('button.bouton.discret', { onclick: function () { copier(lun); } }, '⧉ Reprendre une semaine'),
-        h('button.bouton', { onclick: function () { ingredientsSemaine(lun); } }, '🛒 Ingrédients de la semaine'))));
-
-    zone.appendChild(resume(presences, lun));
-    zone.appendChild(blocAPlacer(lun));
+      h('div.actions-entete', dim >= auj ? h('button.bouton.principal', { onclick: function () { remplir(lun, presences); } }, '✨ Remplir la semaine') : null,
+        h('button.bouton', { onclick: function () { ingredientsSemaine(lun); } }, '🛒 Courses'))));
+    zone.appendChild(h('details.bloc.outils-menus', h('summary', 'Plats habituels, reprendre une semaine, plats à cuisiner', h('span.chevron', '▾')),
+      h('div.actions', h('a.bouton.discret', { href: '#/plats' }, '📖 Plats habituels'), h('button.bouton.discret', { onclick: function () { copier(lun); } }, '⧉ Reprendre une semaine')),
+      resume(presences, lun), blocAPlacer(lun)));
     var grille = h('div.menus-semaine');
     for (var i = 0; i < 7; i++) {
       (function (d) {
@@ -118,59 +100,88 @@
     return h('div.resume-repas', parties);
   }
 
+  function repasDe(date, repas) {
+    var o = ['tous', 'enfants', 'parents', 'bebe'];
+    return lignes(date, repas).filter(function (m) { return m.plat && m.plat !== '…'; }).sort(function (a, b) { return o.indexOf(a.pour || 'tous') - o.indexOf(b.pour || 'tous'); });
+  }
+  function nomRepas(date, repas) { return D.JOURS[D.jourSemaine(date)].replace(/^./, function (x) { return x.toUpperCase(); }) + ' ' + repas; }
+
+  /** Un repas = un grand bouton. Vide : « Choisir ». Rempli : le plat, qu'on touche pour changer. */
   function blocRepas(date, repas, gens) {
-    var bloc = h('div.repas');
-    var aLaMaison = gens.filter(function (p) { return p.lieu === 'maison'; });
-    var absents = gens.filter(function (p) { return p.lieu !== 'maison'; });
-    // Qui mange où : replié, on ne voit que le compte et les absents
-    bloc.appendChild(h('details.qui-mange',
-      h('summary.tete-repas', h('span.nom-repas', repas === 'midi' ? 'Midi' : 'Soir'),
-        h('span.meta', (aLaMaison.length ? aLaMaison.length + ' à table' : 'personne à la maison') +
-          (absents.length ? ' · sans ' + absents.map(function (p) { return p.nom; }).join(', ') : '')), h('span.chevron', '▾')),
+    var ici = gens.filter(function (p) { return p.lieu === 'maison'; }), absents = gens.filter(function (p) { return p.lieu !== 'maison'; }), prevus = repasDe(date, repas);
+    var nom = repas === 'midi' ? 'Midi' : 'Soir', z = h('div.repas');
+    if (prevus.length) prevus.forEach(function (m, i) {
+      var g = m.pour || 'tous';
+      z.appendChild(h('button.repas-prevu', { type: 'button', onclick: function () { choisir(date, repas, g); } }, h('span.nom-repas', i ? '' : nom), h('span.plat-prevu', m.plat, g === 'tous' ? null : h('span.meta', ' · ' + GROUPES[g].toLowerCase()))));
+    });
+    else z.appendChild(ici.length ? h('button.repas-prevu.choisir-repas', { type: 'button', onclick: function () { choisir(date, repas, 'tous'); } }, h('span.nom-repas', nom), h('span.plat-prevu', '+ Choisir'))
+      : h('div.repas-prevu.sans', h('span.nom-repas', nom), h('span.meta', 'Personne à la maison')));
+    z.appendChild(h('details.qui-mange', h('summary', h('span.meta', (ici.length ? ici.length + ' à table' : '') + (absents.length ? (ici.length ? ', sans ' : 'Ailleurs : ') + T.enumerer(absents.map(function (p) { return p.nom; })) : '')), h('span.chevron', '▾')),
       h('div.presences', gens.map(function (p) {
         var l = L[p.lieu] || L.maison;
-        return h('button.presence.' + p.lieu + (p.auto ? '' : '.choisi'), {
-          title: p.nom + ' : ' + l.nom + (p.auto && p.raison ? ' (' + p.raison + ')' : p.auto ? '' : ' (choisi à la main)'),
-          'aria-label': p.nom + ' ' + l.nom, onclick: function () { choisirLieu(date, repas, p); }
-        }, h('span', l.icone), p.nom);
+        return h('button.presence.' + p.lieu + (p.auto ? '' : '.choisi'), { title: p.nom + ' : ' + l.nom + (p.auto && p.raison ? ' (' + p.raison + ')' : p.auto ? '' : ' (choisi à la main)'),
+          'aria-label': p.nom + ' ' + l.nom, onclick: function () { choisirLieu(date, repas, p); } }, h('span', l.icone), p.nom);
       }))));
-    var groupes = {};
-    aLaMaison.forEach(function (p) { groupes[p.groupe] = (groupes[p.groupe] || 0) + 1; });
-    var tous = unifie(date, repas);
-    var lignesAffichees = [];
-    if (tous) lignesAffichees.push(['tous', (groupes.enfants || 0) + (groupes.parents || 0)]);
-    else ['enfants', 'parents'].forEach(function (g) { if (groupes[g] || menu(date, repas, g)) lignesAffichees.push([g, groupes[g] || 0]); });
-    if (groupes.bebe || menu(date, repas, 'bebe')) lignesAffichees.push(['bebe', groupes.bebe || 0]);
-    lignesAffichees.forEach(function (x) { bloc.appendChild(ligneMenu(date, repas, x[0], x[1])); });
-    if (!tous && groupes.enfants && groupes.parents) {
-      bloc.appendChild(h('button.lien.petit-lien', { onclick: function () { basculer(date, repas); } }, 'Même repas pour tous'));
-    } else if (tous) {
-      bloc.appendChild(h('button.lien.petit-lien', { onclick: function () { basculer(date, repas); } }, 'Séparer enfants et parents'));
+    return z;
+  }
+
+  /** Un plat pour tous remplace le reste ; un plat pour les enfants laisse celui « pour tous » aux parents, et inversement. */
+  function poser(date, repas, pour, plat, silencieux) {
+    var t = menu(date, repas, 'tous');
+    if (pour === 'tous') ['enfants', 'parents'].forEach(function (g) { var m = menu(date, repas, g); if (m) S.supprimer('MENUS', m.id, { message: false }); });
+    else if (pour !== 'bebe' && t) {
+      var a = pour === 'enfants' ? 'parents' : 'enfants', ancien = { plat: t.plat, plat_id: t.plat_id };
+      S.supprimer('MENUS', t.id, { message: false });
+      if (ancien.plat && ancien.plat !== '…') S.enregistrer('MENUS', { id: idMenu(date, repas, a), date: date, repas: repas, pour: a, plat: ancien.plat, plat_id: ancien.plat_id }, { message: false });
     }
-    return bloc;
+    enregistrer(date, repas, pour, plat, { silencieux: silencieux });
   }
 
-  function ligneMenu(date, repas, pour, nombre) {
-    var m = menu(date, repas, pour);
-    var champ = ui.entree({ value: m ? m.plat : '', list: 'plats-' + pour, placeholder: pour === 'bebe' ? 'Biberons, purée…' : 'Choisir ou écrire…',
-      'aria-label': D.jourCourt(date) + ' ' + repas + ' ' + GROUPES[pour] });
-    champ.addEventListener('change', function () { enregistrer(date, repas, pour, champ.value.trim()); });
-    return h('div.ligne-menu' + (nombre ? '' : '.vide'),
-      h('span.groupe-menu', GROUPES[pour] + (nombre ? ' · ' + nombre : '')),
-      h('div.champ-menu', champ, listePlats(pour),
-        h('div.outils-menu',
-          h('button.icone.petit', { 'aria-label': 'Idem : comme la veille', title: 'Idem : les restes du repas précédent', onclick: function () { idem(date, repas, pour); } }, '='),
-          h('button.icone.petit', { 'aria-label': 'Choisir dans les menus habituels', title: 'Menus habituels', onclick: function () { choisirPlat(date, repas, pour); } }, '📖'))));
+  /** La fiche d'un repas : écrire, ou toucher un plat. suite : { texte, suivant } quand on remplit la semaine. */
+  function choisir(date, repas, pour, suite) {
+    ui.fiche(nomRepas(date, repas), function (f) {
+      var c = h('div.pile'), recherche = '', fini = false;
+      function valider(plat) {
+        if (fini || !plat) return; fini = true;
+        poser(date, repas, pour, plat, !!suite); f.fermer();
+        if (suite) suite.suivant(); else if (platParNom(plat)) u.toast(nomRepas(date, repas) + ' : ' + plat, { duree: 1500 });
+      }
+      var seg = h('div.segments'), liste = h('div.liste-plats'), rapides = h('div.choix'), retirer = h('div');
+      var saisie = ui.entree({ placeholder: 'Écrire un plat…', 'aria-label': 'Écrire un plat' });
+      function dessiner() {
+        u.vider(seg); u.vider(liste); u.vider(rapides); u.vider(retirer);
+        [['tous', 'Tous'], ['enfants', 'Enfants'], ['parents', 'Parents'], ['bebe', 'Bébé']].forEach(function (g) { seg.appendChild(h('button' + (pour === g[0] ? '.actif' : ''), { type: 'button', onclick: function () { pour = g[0]; dessiner(); } }, g[1])); });
+        var lun = D.lundi(date), dim = D.ajouterJours(lun, 6), n = T.norm(recherche), dates = derniereFois();
+        var places = S.table('MENUS').filter(function (m) { return m.date >= lun && m.date <= dim && m.repas !== 'a_cuisiner'; }).map(function (m) { return T.norm(m.plat); });
+        var veille = [D.ajouterJours(date, -1), 'soir'], avant = repas === 'soir' ? [date, 'midi'] : veille, src = [avant, veille].map(function (x) { return menu(x[0], x[1], pour) || menu(x[0], x[1], 'tous'); }).find(function (m) { return m && m.plat && !/^Restes/.test(m.plat); });
+        if (!n) [src ? '♻️ Restes : ' + src.plat : '♻️ Restes', pour === 'bebe' ? '🍼 Biberon' : '🍕 À emporter'].forEach(function (x) { rapides.appendChild(h('button.puce', { type: 'button', onclick: function () { valider(x.replace(/^\S+\s/, '')); } }, x)); });
+        aPlacer(lun).filter(function (m) { return places.indexOf(T.norm(m.plat)) < 0 && (!n || T.norm(m.plat).indexOf(n) >= 0); }).forEach(function (m) {
+          liste.appendChild(h('button.plat', { type: 'button', onclick: function () { valider(m.plat); } }, h('span', h('b', m.plat), h('span.meta', 'à cuisiner cette semaine')), h('span.badge', '🍲')));
+        });
+        var plats = S.table('PLATS').filter(function (p) { return convient(p, pour, null) && (!n || T.norm(p.nom + ' ' + p.ingredients).indexOf(n) >= 0); })
+          .map(function (p) { return { p: p, d: depuis(p, dates), ideal: !p.repas || p.repas === 'les deux' || p.repas === repas }; })
+          .sort(function (a, b) { return (b.ideal - a.ideal) || (b.d.jours - a.d.jours) || (a.p.nom < b.p.nom ? -1 : 1); });
+        plats.slice(0, n ? 20 : 8).forEach(function (x) { liste.appendChild(h('button.plat', { type: 'button', onclick: function () { valider(x.p.nom); } }, h('span', h('b', x.p.nom), h('span.meta', [x.p.categorie, x.d.jours === 9999 ? '' : x.d.texte].filter(Boolean).join(' · '))))); });
+        if (!n && plats.length > 8) liste.appendChild(h('button.bouton.discret', { type: 'button', onclick: function () { f.fermer(); choisirPlat(date, repas, pour); } }, 'Voir les ' + plats.length + ' plats ›'));
+        var m = menu(date, repas, pour);
+        if (m && !suite) retirer.appendChild(h('button.bouton.danger', { type: 'button', onclick: function () { S.supprimer('MENUS', m.id, { message: 'Repas retiré' }); f.fermer(); } }, 'Retirer « ' + m.plat + ' »'));
+      }
+      saisie.addEventListener('input', u.debounce(function () { recherche = saisie.value; dessiner(); }, 150));
+      dessiner();
+      if (suite) c.appendChild(h('div.barre-suite', h('span.meta', suite.texte), h('button.bouton.discret.petit', { type: 'button', onclick: function () { if (fini) return; fini = true; f.fermer(); suite.suivant(); } }, 'Passer ›')));
+      c.appendChild(h('form.ajout-ligne', { onsubmit: function (e) { e.preventDefault(); var v = saisie.value.trim(); valider(v && v.charAt(0).toUpperCase() + v.slice(1)); } }, saisie, h('button.bouton.principal', { type: 'submit' }, 'OK')));
+      c.appendChild(seg); c.appendChild(rapides); c.appendChild(liste); c.appendChild(retirer);
+      return c;
+    });
   }
 
-  /** Idem : le même plat que le repas précédent (midi → soir de la veille, soir → midi du même jour), pour le même groupe. */
-  function idem(date, repas, pour) {
-    var avant = repas === 'soir' ? [date, 'midi'] : [D.ajouterJours(date, -1), 'soir'];
-    var veille = [D.ajouterJours(date, -1), repas];
-    var source = [veille, avant].map(function (x) { return menu(x[0], x[1], pour) || menu(x[0], x[1], 'tous'); }).find(Boolean);
-    if (!source) { u.toast('Rien à reprendre au repas d\'avant', { erreur: true }); return; }
-    var plat = source.plat.replace(/^Idem : /, '');
-    S.enregistrer('MENUS', { id: idMenu(date, repas, pour), date: date, repas: repas, pour: pour, plat: 'Idem : ' + plat, plat_id: source.plat_id || '' }, { message: 'Idem : ' + plat });
+  /** Les repas vides de la semaine, l'un après l'autre : un toucher par repas. */
+  function remplir(lun, presences) {
+    var auj = D.aujourdhui(), l = [], i = -1;
+    Object.keys(presences).sort().forEach(function (d) { if (d >= auj) ['midi', 'soir'].forEach(function (r) { if (!repasDe(d, r).length && presences[d][r].some(function (p) { return p.lieu === 'maison' && p.groupe !== 'bebe'; })) l.push([d, r]); }); });
+    if (!l.length) { u.toast('Tous les repas de la semaine sont prévus 👍'); return; }
+    function suivant() { i++; if (i >= l.length) { u.toast('Semaine remplie 👍'); return; } choisir(l[i][0], l[i][1], 'tous', { texte: 'Repas ' + (i + 1) + ' sur ' + l.length, suivant: function () { setTimeout(suivant, 200); } }); }
+    suivant();
   }
 
   /* ---------- Plats à cuisiner cette semaine (la liste de la feuille papier) ---------- */
@@ -179,7 +190,7 @@
 
   function blocAPlacer(lun) {
     var dim = D.ajouterJours(lun, 6);
-    var places = S.table('MENUS').filter(function (m) { return m.date >= lun && m.date <= dim && m.repas !== 'a_cuisiner' && m.plat; }).map(function (m) { return T.norm(m.plat.replace(/^Idem : /, '')); });
+    var places = S.table('MENUS').filter(function (m) { return m.date >= lun && m.date <= dim && m.repas !== 'a_cuisiner' && m.plat; }).map(function (m) { return T.norm(m.plat.replace(/^(Idem|Restes) : /, '')); });
     var liste = aPlacer(lun);
     var champ = ui.entree({ placeholder: 'Ajouter un plat à cuisiner cette semaine…', list: 'plats-tous', 'aria-label': 'Plat à cuisiner' });
     return h('section.bloc.a-cuisiner', h('h2', '🍲 À cuisiner cette semaine'),
@@ -287,7 +298,7 @@
           .sort(function (a, b) { return (b.ideal - a.ideal) || (b.d.jours - a.d.jours) || (a.p.nom < b.p.nom ? -1 : 1); });
         if (!choix.length) liste.appendChild(h('p.calme', 'Aucun plat trouvé.'));
         choix.forEach(function (x) {
-          liste.appendChild(h('button.plat', { onclick: function () { enregistrer(date, repas, pour, x.p.nom, { silencieux: true }); u.toast(x.p.nom + ' : ' + D.jourCourt(date) + ' ' + repas); f.fermer(); } },
+          liste.appendChild(h('button.plat', { onclick: function () { poser(date, repas, pour, x.p.nom, true); u.toast(x.p.nom + ' : ' + D.jourCourt(date) + ' ' + repas); f.fermer(); } },
             h('span', h('b', x.p.nom), h('span.meta', [x.p.categorie, x.d.texte].filter(Boolean).join(' · '))),
             x.d.jours >= 21 && x.d.jours < 9999 ? h('span.badge', 'idée') : null));
         });

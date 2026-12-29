@@ -43,7 +43,7 @@
       jour === auj ? h('button.puce', { type: 'button', 'aria-label': 'Envoyer une petite pensée', onclick: function () { App.pages.pensees.ecrire(); } }, '💌') : null,
       jour === auj && !App.pages.petits.allegee() && aFaire.length + retards.length >= 3 ? h('button.puce', { type: 'button', onclick: function () { App.pages.petits.alleger(retards.concat(aFaire)); } }, '🌿 Alléger') : null));
 
-    if (jour === auj || jour === D.ajouterJours(auj, 1)) zone.appendChild(App.pages.petits.ligneMeteo(jour));
+    if (jour >= auj) zone.appendChild(App.pages.petits.ligneMeteo(jour));
     if (jour === auj) App.pages.pensees.accueil().forEach(function (x) { zone.appendChild(x); });
 
     var total = aFaire.length + faites.length;

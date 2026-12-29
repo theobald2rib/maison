@@ -136,16 +136,16 @@
         Array.prototype.forEach.call(sit.children, function (b) { b.classList.toggle('active', g.indexOf(b.dataset.v) >= 0); });
       });
       var pers = ui.choixPersonnes({ multiple: true, valeur: x.personnes });
-      var notes = h('textarea', { rows: 2 }, x.notes);
+      var notes = h('textarea', { rows: 2 }, x.notes), lieu = ui.entree({ value: x.lieu || '', placeholder: 'Ex. : Quiberon' });
       return h('form.pile', { onsubmit: function (e) {
         e.preventDefault();
         var id = x.id || u.uid('dep');
         S.enregistrer('DEPLACEMENTS', { id: id, nom: nom.value.trim(), du: du.value, au: au.value >= du.value ? au.value : du.value,
           situations: Array.prototype.filter.call(sit.children, function (b) { return b.classList.contains('active'); }).map(function (b) { return b.dataset.v; }).join(','),
-          personnes: pers.valeur() || 'famille', ev_ref: x.ev_ref, notes: notes.value, cree_le: x.cree_le || D.aujourdhui() }, { message: x.id ? 'Déplacement modifié' : 'Liste de bagages créée' });
+          personnes: pers.valeur() || 'famille', lieu: lieu.value.trim(), ev_ref: x.ev_ref, notes: notes.value, cree_le: x.cree_le || D.aujourdhui() }, { message: x.id ? 'Déplacement modifié' : 'Liste de bagages créée' });
         f.fermer();
         if (!x.id) location.hash = '#/bagages?id=' + id;
-      } }, ui.champ('Où, quoi', nom), h('div.ligne-champs', ui.champ('Départ', du), ui.champ('Retour', au)),
+      } }, ui.champ('Quoi', nom), ui.champ('Ville', lieu, 'La météo affichée sera celle de cette ville pendant le séjour.'), h('div.ligne-champs', ui.champ('Départ', du), ui.champ('Retour', au)),
         ui.champ('Type de déplacement', sit, 'Ajoute les objets des listes types correspondantes (maillots pour l\'été, gants pour le ski…).'),
         ui.champ('Qui part', pers), ui.champ('Notes', notes),
         h('div.actions', x.id ? h('button.bouton.danger', { type: 'button', onclick: function () { S.supprimer('DEPLACEMENTS', x.id, { message: 'Déplacement supprimé' }); f.fermer(); location.hash = '#/bagages'; } }, 'Supprimer') : null,
