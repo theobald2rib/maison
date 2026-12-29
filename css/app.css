@@ -815,7 +815,49 @@ details:has(> summary > .chevron) > summary::-webkit-details-marker { display: n
 
 .compte-ligne { width: 100%; text-align: left; background: none; border-left: 0; border-right: 0; border-top: 0; color: var(--texte); font: inherit; cursor: pointer; }
 
-.autres-ajouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.autres-ajouts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; min-height: 54px; padding: .3rem .2rem; border: 1px solid var(--ligne); border-radius: 12px; background: var(--carte); color: var(--texte); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.autres-ajouts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.autres-ajouts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; min-height: 54px; padding: .3rem .1rem; border: 1px solid var(--ligne); border-radius: 12px; background: var(--carte); color: var(--texte); font: inherit; font-size: .72rem; line-height: 1.1; font-weight: 600; cursor: pointer; }
 .autres-ajouts button span { font-size: 1.15rem; }
-@media (min-width: 760px) { .autres-ajouts { grid-template-columns: repeat(8, 1fr); } }
+@media (min-width: 760px) { .autres-ajouts { grid-template-columns: repeat(10, 1fr); } }
+
+.ajout-ligne { display: flex; gap: .5rem; margin-bottom: .5rem; }
+.ajout-ligne input { flex: 1; min-width: 0; }
+.ligne-cadeau { display: flex; align-items: center; gap: .6rem; border-top: 1px solid var(--ligne); padding: .45rem 0; }
+.ligne-cadeau:first-of-type { border-top: 0; }
+.ligne-cadeau > .corps { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; text-align: left; border: 0; background: none; color: var(--texte); font: inherit; padding: 0; cursor: pointer; overflow-wrap: anywhere; }
+.ligne-cadeau.achete b { color: var(--doux); }
+.tete-cadeaux { display: flex; align-items: center; gap: .5rem; }
+.tete-cadeaux h2 { flex: 1; margin: 0; }
+.occasion { display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 48px; text-align: left; border: 0; border-top: 1px solid var(--ligne); background: none; color: var(--texte); font: inherit; padding: .4rem 0; cursor: pointer; }
+.occasion > span:nth-child(2) { flex: 1; }
+
+.type-note.paspresse { background: var(--accent-doux); color: var(--texte); border: 1px solid var(--ligne); }
+
+.a-avant { border-top: 1px solid var(--ligne); padding: .3rem 0; }
+.a-avant:first-of-type { border-top: 0; }
+.a-avant .tache { border: 0; }
+.actions-avant { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem; padding: 0 0 .3rem 2.6rem; }
+.actions-avant .meta { flex: 1; min-width: 90px; }
+.bloc-ecole { background: var(--carte-2); border-radius: 12px; padding: .6rem .8rem; }
+.ligne-bilan { display: flex; gap: .6rem; align-items: baseline; min-height: 40px; padding: .35rem 0; border-top: 1px solid var(--ligne); color: var(--texte); text-decoration: none; }
+.ligne-bilan:first-of-type { border-top: 0; }
+.ligne-bilan .quand { flex: 0 0 5.2rem; color: var(--doux); font-size: .85rem; }
+.carte-bilan { display: flex; align-items: center; gap: .6rem; width: 100%; text-align: left; min-height: 52px; border: 0; border-top: 1px solid var(--ligne); background: none; color: var(--texte); font: inherit; cursor: pointer; padding: .4rem 0; }
+.carte-bilan > span:first-child { flex: 1; }
+
+.meteo-jour { padding-top: .5rem; padding-bottom: .5rem; }
+.meteo-jour[hidden] { display: none; }
+.meteo-jour > summary { display: flex; align-items: center; justify-content: space-between; min-height: 40px; cursor: pointer; }
+.resume-meteo { display: flex; align-items: center; gap: .5rem; font-size: 1.05rem; margin: .3rem 0; }
+.tenue-meteo { margin: 0 0 .5rem; }
+.tuiles-meteo { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: .4rem; }
+.tuile-meteo { background: var(--carte-2); border-radius: 10px; padding: .45rem .55rem; display: flex; flex-direction: column; }
+.tuile-meteo .meta { font-size: .72rem; }
+.dehors { background: var(--accent-doux); border-radius: 12px; padding: .6rem .8rem; margin: .6rem 0; }
+.dehors.non { background: var(--carte-2); }
+.heures-meteo { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(38px, 1fr); overflow-x: auto; text-align: center; }
+.heures-meteo > div { display: flex; flex-direction: column; gap: .1rem; padding: .35rem 0; }
+.heures-meteo .bien { background: var(--accent-doux); }
+.heures-meteo .meta { font-size: .74rem; }
+.jour-meteo { display: grid; grid-template-columns: 5.2rem 1.8rem 5rem 1fr; align-items: center; min-height: 42px; border-top: 1px solid var(--ligne); }
+.jour-meteo:first-of-type { border-top: 0; }
