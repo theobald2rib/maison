@@ -26,6 +26,20 @@
   ],
   "shortcuts": [
     {
+      "name": "Mon bilan",
+      "short_name": "Bilan",
+      "description": "Ce qu'il reste à faire, demain et ce qui vient",
+      "url": "./#/bilan",
+      "icons": [
+        {
+          "src": "icons/r-bilan.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any maskable"
+        }
+      ]
+    },
+    {
       "name": "Ajouter une course",
       "short_name": "Course",
       "description": "Ajouter un article à la liste de courses",
@@ -47,6 +61,20 @@
       "icons": [
         {
           "src": "icons/r-dicter.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any maskable"
+        }
+      ]
+    },
+    {
+      "name": "Ma journée",
+      "short_name": "Ma journée",
+      "description": "Le programme et les tâches du jour",
+      "url": "./#/journee",
+      "icons": [
+        {
+          "src": "icons/r-journee.png",
           "sizes": "192x192",
           "type": "image/png",
           "purpose": "any maskable"
