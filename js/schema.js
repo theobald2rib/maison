@@ -265,7 +265,8 @@ App.SCHEMA = {
   "personnes",
   "ev_ref",
   "notes",
-  "cree_le"
+  "cree_le",
+  "lieu"
  ],
  "BAGAGES": [
   "id",

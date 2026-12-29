@@ -69,39 +69,48 @@
     }), h('button.mini', { title: 'Quelqu\'un d\'autre (Chloé, famille, ami…)', 'aria-label': 'Confier à quelqu\'un d\'autre', onclick: function () { choisirProche(attribuer); } }, '+'));
   }
 
+  /**
+   * Choix de personnes : une seule ligne qui dit qui est choisi ; un toucher ouvre la liste à cocher.
+   * options.deplie : la liste reste ouverte (fiches où c'est la seule question).
+   */
   function choixPersonnes(options) {
-    var valeur = T.liste(options.valeur);
-    var zone = h('div.choix');
+    var valeur = T.liste(options.valeur), ouvert = !!options.deplie;
+    var zone = h('div.choix-pers');
+    function dire() { options.onchange && options.onchange(options.multiple ? valeur.join(',') : (valeur[0] || '')); }
+    function fermer(e) { if (e && zone.contains(e.target)) return; ouvert = false; document.removeEventListener('click', fermer, true); dessiner(); }
+    function point(p) { return h('span.point', { style: { background: p.couleur || '#888' } }); }
+    function option(actif, contenu, action) {
+      return h('button.option-pers' + (actif ? '.active' : ''), { type: 'button', role: options.multiple ? 'checkbox' : 'radio', 'aria-checked': String(actif), onclick: action }, h('span.coche-pers', actif ? '✓' : ''), contenu);
+    }
     function dessiner() {
       u.vider(zone);
-      if (options.avecVide) {
-        zone.appendChild(h('button.puce' + (!valeur.length ? '.active' : ''), { type: 'button', onclick: function () { valeur = []; dessiner(); options.onchange && options.onchange(''); } }, options.libelleVide || 'Personne'));
-      }
+      var choisis = valeur.map(S.personne).filter(Boolean);
+      if (!options.deplie) zone.appendChild(h('button.bouton-pers', { type: 'button', 'aria-expanded': String(ouvert), onclick: function () {
+        ouvert = !ouvert;
+        if (ouvert) document.addEventListener('click', fermer, true); else document.removeEventListener('click', fermer, true);
+        dessiner();
+      } }, h('span.noms-pers', choisis.length ? choisis.map(function (p) { return h('span.nom-pers', point(p), p.nom); }) : h('span.meta', options.libelleVide || 'Choisir…')), h('span.chevron', '▾')));
+      if (!ouvert) return;
+      var l = h('div.liste-pers');
+      if (options.avecVide) l.appendChild(option(!valeur.length, options.libelleVide || 'Personne', function () { valeur = []; dire(); if (options.deplie) dessiner(); else fermer(); }));
       S.personnes(function (p) {
-        if (options.avecAutre && (p.role === 'aide' || p.role === 'proche')) return valeur.indexOf(p.id) >= 0;   // Chloé, Mamie… : seulement via « + » ou si déjà choisis
+        if (options.avecAutre && (p.role === 'aide' || p.role === 'proche')) return valeur.indexOf(p.id) >= 0;   // Chloé, Mamie… : seulement via « Quelqu'un d'autre » ou si déjà choisis
         if (options.avecDeux && p.id === 'parents') return true;
         return options.roles ? options.roles.indexOf(p.role) >= 0 : p.role !== 'proche';
       }).forEach(function (p) {
         var actif = valeur.indexOf(p.id) >= 0;
-        zone.appendChild(h('button.puce' + (actif ? '.active' : ''), {
-          type: 'button', style: { '--c': p.couleur || '#888' },
-          onclick: function () {
-            if (options.multiple) valeur = actif ? valeur.filter(function (x) { return x !== p.id; }) : valeur.concat([p.id]);
-            else valeur = actif && options.avecVide ? [] : [p.id];
-            dessiner();
-            options.onchange && options.onchange(options.multiple ? valeur.join(',') : (valeur[0] || ''));
-          }
-        }, h('span.point', { style: { background: p.couleur || '#888' } }), p.nom));
+        l.appendChild(option(actif, [point(p), p.nom], function () {
+          if (options.multiple) { valeur = actif ? valeur.filter(function (x) { return x !== p.id; }) : valeur.concat([p.id]); dire(); dessiner(); return; }
+          valeur = actif && options.avecVide ? [] : [p.id];
+          dire();
+          if (options.deplie) dessiner(); else fermer();
+        }));
       });
-      if (options.avecAutre) {
-        zone.appendChild(h('button.puce', { type: 'button', title: 'Ami, famille, voisin… qui rend service', onclick: function () {
-          choisirProche(function (id) {
-            valeur = options.multiple ? valeur.concat([id]) : [id];
-            dessiner();
-            options.onchange && options.onchange(options.multiple ? valeur.join(',') : id);
-          });
-        } }, '＋'));
-      }
+      if (options.avecAutre) l.appendChild(option(false, '＋ Quelqu\'un d\'autre…', function () {
+        choisirProche(function (id) { valeur = options.multiple ? valeur.concat([id]) : [id]; dire(); if (options.deplie) dessiner(); else fermer(); });
+      }));
+      if (options.multiple && !options.deplie) l.appendChild(h('button.bouton.discret.petit.ok-pers', { type: 'button', onclick: function () { fermer(); } }, 'OK'));
+      zone.appendChild(l);
     }
     dessiner();
     zone.valeur = function () { return options.multiple ? valeur.join(',') : (valeur[0] || ''); };
@@ -330,7 +339,7 @@
 
   function formMalade(date) {
     fiche('Un enfant est malade', function (f) {
-      var qui = choixPersonnes({ multiple: true, valeur: '', roles: ['enfant'] });
+      var qui = choixPersonnes({ multiple: true, valeur: '', roles: ['enfant'], deplie: true });
       var duree = liste([['0', 'Aujourd\'hui'], ['1', 'Aujourd\'hui et demain'], ['2', '3 jours'], ['4', 'Toute la semaine']], '0');
       return h('form.pile', { onsubmit: function (e) {
         e.preventDefault();
@@ -626,41 +635,76 @@
 
   function ajoutRapide(options) {
     options = options || {};
-    var MODES = [['note', '✏️ Libre'], ['tache', '✓ Tâche'], ['evenement', '📅 RDV'], ['course', '🛒 Course']];
-    var mode = options.mode === 'rappel' ? 'tache' : (options.mode || (options.evenement ? 'evenement' : 'note'));
-    fiche(options.evenement ? (options.evenement.id || options.evenement.tac_seul ? 'Modifier l\'événement' : 'Nouvel événement') : 'Ajouter', function (f) {
-      var c = h('div.pile');
-      var onglets = h('div.segments');
-      var zone = h('div');
-      MODES.forEach(function (m) {
-        onglets.appendChild(h('button' + (mode === m[0] ? '.actif' : ''), { type: 'button', onclick: function () { mode = m[0]; dessiner(); } }, m[1]));
-      });
-      if (!options.evenement) {
-        c.appendChild(onglets);
-        // Le reste s'ouvre dans sa propre fiche, avec le texte déjà écrit
-        var P = App.pages, autres = [
-          ['📓', 'Note', function (t) { P.carnet.editer({ texte: t }); }], ['💌', 'Pensée', function (t) { P.pensees.ecrire({ texte: t }); }],
-          ['💡', 'Idée', function (t) { P.idees.editer({ titre: t }); }], ['🛠', 'Projet', function (t) { P.chantiers.editer({ titre: t }); }],
-          ['🎉', 'Fête', function (t) { P.projets.editer({ nom: t }); }], ['🧳', 'Voyage', function (t) { P.bagages.editerDeplacement({ nom: t }); }],
-          ['💬', 'Mot d\'enfant', function (t) { P.mots.editer({ texte: t }); }],
-          ['⏳', 'Avant le…', function (t) { P.echeances.editer({ nom: t, categorie: 'autre', periodicite: 0, reserver_avant: 30, sans_rdv: 'oui' }); }], ['🗂', 'Pas pressé', function (t) { P.paspresse.editer(t); }], ['🎁', 'Cadeau', function (t) { P.cadeaux.editer({ titre: t }); }]];
-        if (!options.message) c.appendChild(h('div.autres-ajouts', autres.map(function (x) {
-          return h('button', { type: 'button', onclick: function () { var a = zone.querySelector('[autofocus]'), t = a && a.value ? a.value.trim() : ''; f.fermer(); x[2](t); } }, h('span', x[0]), x[1]);
-        })));
-      }
+    var mode = options.mode === 'rappel' ? 'tache' : (options.mode || (options.evenement ? 'evenement' : 'note')), seul = !!options.evenement;
+    var TITRES = { note: 'Ajouter', tache: 'Une tâche', evenement: 'Un rendez-vous', course: 'Une course', autre: 'Autre chose' };
+    fiche(seul ? (options.evenement.id || options.evenement.tac_seul ? 'Modifier l\'événement' : 'Nouvel événement') : TITRES[mode], function (f) {
+      var c = h('div.pile'), zone = h('div');
       c.appendChild(zone);
+      function texteSaisi() { var a = zone.querySelector('[autofocus]'); return a && a.value ? a.value.trim() : options.texte || ''; }
+      function aller(m, texte) { options.texte = texte === undefined ? texteSaisi() : texte; mode = m; dessiner(); }
       function dessiner() {
-        Array.prototype.forEach.call(onglets.children, function (b, i) { b.classList.toggle('actif', MODES[i][0] === mode); });
         u.vider(zone);
-        zone.appendChild(mode === 'note' ? formNote(f, options, function (m, texte) { mode = m; options.texte = texte; dessiner(); })
+        if (!seul) {
+          var tete = c.closest('.fiche'), tt = tete && tete.querySelector('h2');
+          if (tt) tt.textContent = TITRES[mode];
+          if (mode !== 'note') zone.appendChild(h('button.retour-ajout', { type: 'button', onclick: function () { aller('note'); } }, '‹ Retour'));
+        }
+        zone.appendChild(mode === 'note' ? formNote(f, options, aller) : mode === 'autre' ? choixAutre(f, options.texte || '')
           : mode === 'evenement' ? formEvenement(f, options) : mode === 'tache' ? formTache(f, options) : formCourse(f, options));
+        if (mode === 'autre') return;
         var a = zone.querySelector('[autofocus]'); if (a) a.focus();
-        if (options.texte) { var t = zone.querySelector('[autofocus]'); if (t && !t.value) { t.value = options.texte; t.dispatchEvent(new Event('input', { bubbles: true })); } options.texte = ''; }
+        if (options.texte) { if (a && !a.value) { a.value = options.texte; a.dispatchEvent(new Event('input', { bubbles: true })); } options.texte = ''; }
       }
       dessiner();
       if (options.dicter) setTimeout(function () { var m = zone.querySelector('.micro'); if (m) m.click(); }, 300);
       return c;
     });
+  }
+
+  /** Un parent en congé (il est là, il déjeune à la maison) ou parti (ses trajets et ses tâches passent à l'autre). */
+  function formAbsence() {
+    fiche('🏖 Congé ou absence', function (f) {
+      var auj = D.aujourdhui(), ou = 'maison', qui = choixPersonnes({ multiple: true, valeur: S.moi(), roles: ['parent'] }), du = entree({ type: 'date', value: auj, required: true }), au = entree({ type: 'date', value: '' }), lieu = entree({ placeholder: 'Ville, pour la météo' });
+      var tac = h('input', { type: 'checkbox', checked: !!S.etat.tacConfigure }), zoneLieu = h('div', { hidden: true }, champ('Où', lieu)), aide = h('p.aide'), seg = h('div.segments');
+      function dessiner() {
+        u.vider(seg);
+        [['maison', '🏠 En congé, là'], ['parti', '🧳 Parti']].forEach(function (x) { seg.appendChild(h('button' + (ou === x[0] ? '.actif' : ''), { type: 'button', onclick: function () { ou = x[0]; dessiner(); } }, x[1])); });
+        zoneLieu.hidden = ou !== 'parti';
+        aide.textContent = ou === 'parti' ? 'Ses trajets redeviennent à attribuer et ses tâches passent à l\'autre.' : 'Compté à table le midi, et disponible pour les trajets.';
+      }
+      dessiner();
+      return h('form.pile', { onsubmit: function (e) {
+        e.preventDefault();
+        var ids = T.liste(qui.valeur()); if (!ids.length) { u.toast('Choisissez qui', { erreur: true }); return; }
+        var fin = au.value > du.value ? au.value : '', v = lieu.value.trim();
+        S.enregistrerEvenement({ id: '', titre: (ou === 'parti' ? 'Déplacement ' : 'Congés ') + T.enumerer(ids.map(S.nom)) + (ou === 'parti' && v ? ' (' + v + ')' : ''), type: ou === 'parti' ? 'deplacement' : 'conge', date: du.value, date_fin: fin, debut: '', fin: '', journee: 'oui',
+          personnes: ids.join(','), lieu: ou === 'parti' ? v : '', conducteur: '', notes: '', photos: '', tac_id: '', cree_par: S.moi(), cree_le: u.maintenant() }, tac.checked);
+        f.fermer();
+      } }, champ('Qui', qui), seg, h('div.ligne-champs', champ('Du', du), champ('Au', au)), zoneLieu, aide, S.etat.tacConfigure ? h('label.case', tac, ' Ajouter aussi à l\'agenda TAC') : null,
+        h('p.aide', 'Toute la famille part ? Choisissez plutôt « Voyage ».'), h('button.bouton.principal', { type: 'submit' }, 'Enregistrer'));
+    });
+  }
+
+  /** Ce qui sert moins souvent, rangé par intention, avec un mot d'explication. Le texte déjà écrit suit. */
+  function choixAutre(f, texte) {
+    var P = App.pages;
+    return h('div.choix-autre', [
+      ['À faire', [['⏳', 'Avant une date', 'Contrôle technique, papiers : avec des rappels', function () { P.echeances.editer({ nom: texte, categorie: 'autre', periodicite: 0, reserver_avant: 30, sans_rdv: 'oui' }); }],
+        ['🗂', 'Pas pressé', 'Un achat, un courrier, un de ces jours', function () { P.paspresse.editer(texte); }],
+        ['🛠', 'Projet', 'Des travaux, avec des étapes', function () { P.chantiers.editer({ titre: texte }); }]]],
+      ['À préparer', [['🎉', 'Fête', 'Invités, courses, préparatifs', function () { P.projets.editer({ nom: texte }); }],
+        ['🏖', 'Congé ou absence', 'Un parent en vacances ou en déplacement', function () { formAbsence(texte); }],
+        ['🧳', 'Voyage', 'Départ et bagages', function () { P.bagages.editerDeplacement({ nom: texte }); }]]],
+      ['À garder', [['🎁', 'Cadeau', 'Une idée, partagée ou secrète', function () { P.cadeaux.editer({ titre: texte }); }],
+        ['💡', 'Idée', 'Sortie, film, recette', function () { P.idees.editer({ titre: texte }); }],
+        ['📓', 'Note', 'Dans mon carnet', function () { P.carnet.editer({ texte: texte }); }],
+        ['💬', 'Mot d\'enfant', 'Pour ne pas l\'oublier', function () { P.mots.editer({ texte: texte }); }]]],
+      ['Un petit signe', [['💌', 'Pensée', 'Pour l\'autre, ou pour soi', function () { P.pensees.ecrire({ texte: texte }); }]]]
+    ].map(function (g) {
+      return h('div', h('h3', g[0]), g[1].map(function (x) {
+        return h('button.ligne-autre', { type: 'button', onclick: function () { f.fermer(); x[3](); } }, h('span.ic', x[0]), h('span', h('b', x[1]), h('span.meta', x[2])));
+      }));
+    }));
   }
 
   /* ---------- Bruit : les heures où l'on peut bricoler, tondre, percer ---------- */
@@ -752,7 +796,7 @@
 
   function formNote(f, options, versDetail) {
     var c = h('form.pile.form-note', { onsubmit: function (e) { e.preventDefault(); valider(); } });
-    var zoneTexte = h('textarea.note', { rows: 4, autofocus: true, placeholder: 'Écrivez comme dans une note, une chose par ligne :\nT Cultura -> récup 2 commandes !!\ntel pédiatre lundi\ndentiste Jeanne vendredi 9h30\nlait, couches' });
+    var zoneTexte = h('textarea.note', { rows: 3, autofocus: true, placeholder: 'Écrivez ou dictez.\nEx. : dentiste vendredi 9h30' });
     zoneTexte.value = options.texte || '';
     c.appendChild(vocalZone(zoneTexte));
     var joindre = h('input', { type: 'checkbox', checked: true }), photos = [];
@@ -762,9 +806,15 @@
     function dessinerPhotos() { u.vider(zonePhotos); zonePhotos.appendChild(petits.blocPhotos(photos, function (l) { photos = l; maj(); })); }
     if (options.fichiers && options.fichiers.length) Promise.all(options.fichiers.map(petits.ajouterPhoto)).then(function (l) { photos = l; dessinerPhotos(); }, function (e) { u.toast(e.message, { erreur: true }); });
     dessinerPhotos();
-    c.appendChild(zonePhotos);
     var lignes = h('div.lignes-note');
     c.appendChild(lignes);
+    c.appendChild(zonePhotos);
+    var joindreVisible = !!(options.fichiers && options.fichiers.length);
+    var choix = h('div.choix-ajout', h('p.meta', 'Ou choisir :'), h('div.grille-ajout',
+      [['✓', 'Tâche', 'tache'], ['📅', 'Rendez-vous', 'evenement'], ['🛒', 'Course', 'course'], ['📷', 'Photo, vocal', '']].map(function (x) {
+        return h('button', { type: 'button', onclick: function () { if (x[2]) versDetail(x[2], ''); else { joindreVisible = true; maj(); } } }, h('span', x[0]), x[1]);
+      })), h('button.ligne-autre.plus', { type: 'button', onclick: function () { versDetail('autre', ''); } }, h('span.ic', '⋯'), h('span', h('b', 'Autre chose'), h('span.meta', 'Cadeau, projet, voyage, note…')), h('span.chevron', '›')));
+    c.appendChild(choix);
     var qui = choixPersonnes({ valeur: S.moi(), roles: ['parent'], avecDeux: true, avecVide: true, libelleVide: 'À attribuer' });
     qui.fixer(S.moi());
     var zoneQui = h('div', { hidden: true }, champ('Les tâches, qui s\'en occupe ?', qui));
@@ -772,7 +822,8 @@
     var bouton = h('button.bouton.principal', { type: 'submit', disabled: true }, 'Enregistrer');
     c.appendChild(bouton);
     var carnet = h('button.bouton.discret', { type: 'button', hidden: true, onclick: function () { App.pages.carnet.garder(zoneTexte.value.trim(), photos); f.fermer(); } }, '📓 Juste une note pour moi');
-    c.appendChild(carnet);
+    var ailleurs = h('button.bouton.discret', { type: 'button', hidden: true, onclick: function () { versDetail('autre', zoneTexte.value.trim()); } }, 'Ranger ailleurs ›');
+    c.appendChild(h('div.actions-note', carnet, ailleurs));
     var forces = {};   // type choisi à la main pour une ligne
     var items = [];
     var ICONES = { tache: '✓', evenement: '📅', course: '🛒', chantier: '🛠', paspresse: '🗂' }, NOMS = { tache: 'Tâche', evenement: 'Rendez-vous', course: 'Courses', chantier: 'Un jour', paspresse: 'Pas pressé' }, ORDRE = ['tache', 'paspresse', 'evenement', 'course', 'chantier'];
@@ -823,12 +874,14 @@
           h('div', h('div.texte-note', k.type === 'course' || k.type === 'chantier' || k.type === 'paspresse' ? k.texte : (k.type === 'tache' && !(k.a && k.a.date) && semaineDe(k.ligne)) ? semaineDe(k.ligne).reste : ((k.a && k.a.titre) || k.ligne).replace(/\s+(avant|au plus tard|d'ici)\s*(le)?\s*$/i, '')), h('div.meta', detail(k))),
           h('button.icone.petit', { type: 'button', 'aria-label': 'Plus d\'options', title: 'Plus d\'options', onclick: function () { if (k.type === 'chantier') { f.fermer(); App.pages.chantiers.editer({ titre: k.texte }); } else if (k.type === 'paspresse') { f.fermer(); App.pages.paspresse.editer(k.texte); } else versDetail(k.type, k.ligne); } }, '⋯')));
       });
-      if (items.length) lignes.appendChild(h('p.aide', 'Touchez l\'icône pour changer le type, ⋯ pour plus d\'options.'));
+      if (items.length) lignes.appendChild(h('p.aide', 'Mal rangé ? Touchez l\'icône pour changer.'));
       zoneQui.hidden = !items.some(function (k) { return (k.type === 'tache' || k.type === 'paspresse') && !(k.note && k.note.responsable); });
-      bouton.disabled = !items.length && !photos.length; carnet.hidden = bouton.disabled;
+      bouton.disabled = !items.length && !photos.length; bouton.hidden = carnet.hidden = bouton.disabled; ailleurs.hidden = !items.length;
+      choix.hidden = !!items.length || joindreVisible || !!photos.length || !!options.message; zonePhotos.hidden = !items.length && !joindreVisible && !photos.length;
       bouton.textContent = items.length > 1 ? 'Enregistrer les ' + items.length : 'Enregistrer';
     }
     zoneTexte.addEventListener('input', u.debounce(maj, 200));
+    maj();
     if (zoneTexte.value) setTimeout(maj, 0);
 
     function valider() {
@@ -939,6 +992,7 @@
     var pers = choixPersonnes({ multiple: true, valeur: ev.personnes, onchange: function () { auto.personnes = false; majApercu(); } });
     contenu.appendChild(champ('Pour qui', pers));
     var types = S.table('TYPES').slice().sort(function (a, b) { return (+a.ordre || 0) - (+b.ordre || 0); });
+    [['conge', '🏖', 'Congé, à la maison'], ['cantine', '🍽', 'Cantine']].forEach(function (x) { if (!types.some(function (y) { return y.id === x[0]; })) types.push({ id: x[0], icone: x[1], nom: x[2] }); });
     var type = liste(types.map(function (t) { return [t.id, t.icone + ' ' + t.nom]; }), ev.type || 'autre');
     type.addEventListener('change', function () { auto.type = false; majApercu(); });
     var cond = choixPersonnes({ valeur: ev.conducteur === '-' ? '' : ev.conducteur, roles: ['parent', 'aide', 'proche'], avecAutre: true, avecVide: true, libelleVide: 'Pas précisé' });
@@ -1014,7 +1068,9 @@
     var heure = entree({ type: 'time', value: options.heure || '' });
     var limite = h('input', { type: 'checkbox' });
     c.appendChild(h('div.ligne-champs', champ('Quand (facultatif)', date), champ('Heure', heure)));
-    c.appendChild(h('label.case', limite, ' À faire avant cette date (avec des rappels)'));
+    var caseLimite = h('label.case', { hidden: !date.value }, limite, ' À faire avant cette date (avec des rappels)');
+    date.addEventListener('change', function () { caseLimite.hidden = !date.value; });
+    c.appendChild(caseLimite);
     var rappels = champsRappel(14, 7), zoneRappels = h('div', { hidden: true }, rappels);
     c.appendChild(zoneRappels);
     limite.addEventListener('change', function () { zoneRappels.hidden = !limite.checked; });
@@ -1022,7 +1078,8 @@
     resp.fixer(S.moi());
     c.appendChild(champ('Qui s\'en occupe', resp));
     var privee = h('input', { type: 'checkbox' });
-    c.appendChild(h('label.case', privee, ' 🔒 Seulement pour moi (l\'autre ne la voit pas)'));
+    var plus = h('details.detail-evt', h('summary', 'Répéter, garder pour moi…')), dedans = h('div.pile'); plus.appendChild(dedans);
+    c.appendChild(plus);
 
     // Répétition : simple d'abord, détaillée si besoin
     var repete = liste([['', 'Une seule fois'], ['jours|1', 'Tous les jours'], ['semaine|1', 'Chaque semaine'], ['semaine|2', 'Toutes les 2 semaines'],
@@ -1036,8 +1093,7 @@
     var zoneFin = h('div', { hidden: true }, champ('Jusqu\'au (facultatif)', jusqua, 'Vide : sans fin.'));
     var doms = S.table('DOMAINES');
     var dom = liste([['', 'Aucun']].concat(doms.map(function (d) { return [d.id, d.icone + ' ' + d.nom]; })), '');
-    c.appendChild(h('div.ligne-champs', champ('Répéter', repete), champ('Domaine', dom)));
-    c.appendChild(zoneAutre); c.appendChild(zoneJours); c.appendChild(zoneFin);
+    [h('div.ligne-champs', champ('Répéter', repete), champ('Domaine', dom)), zoneAutre, zoneJours, zoneFin, h('label.case', privee, ' 🔒 Seulement pour moi')].forEach(function (x) { dedans.appendChild(x); });
     function freq() {
       if (repete.value === 'autre') return { f: unite.value, n: Math.max(1, +n.value || 1) };
       if (!repete.value) return null;
@@ -1052,7 +1108,7 @@
     repete.addEventListener('change', maj); unite.addEventListener('change', maj);
     titre.addEventListener('input', u.debounce(function () {
       var a = u.analyserSaisie(titre.value);
-      if (a.date) date.value = a.date;
+      if (a.date) { date.value = a.date; caseLimite.hidden = false; }
       if (a.debut && !heure.value) heure.value = a.debut;
       titre.dataset.propre = a.titre;
       if (a.date && /\b(avant|au plus tard|d'ici)\b/.test(T.norm(titre.value))) { limite.checked = true; zoneRappels.hidden = false; titre.dataset.propre = a.titre.replace(/\s*(avant|au plus tard|d'ici)\s*(le)?\s*$/i, '').trim() || a.titre; }
