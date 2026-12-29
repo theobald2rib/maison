@@ -815,10 +815,19 @@ details:has(> summary > .chevron) > summary::-webkit-details-marker { display: n
 
 .compte-ligne { width: 100%; text-align: left; background: none; border-left: 0; border-right: 0; border-top: 0; color: var(--texte); font: inherit; cursor: pointer; }
 
-.autres-ajouts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
-.autres-ajouts button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; min-height: 54px; padding: .3rem .1rem; border: 1px solid var(--ligne); border-radius: 12px; background: var(--carte); color: var(--texte); font: inherit; font-size: .72rem; line-height: 1.1; font-weight: 600; cursor: pointer; }
-.autres-ajouts button span { font-size: 1.15rem; }
-@media (min-width: 760px) { .autres-ajouts { grid-template-columns: repeat(10, 1fr); } }
+.choix-ajout[hidden], .form-note [hidden] { display: none; }
+.choix-ajout > .meta { margin: .2rem 0 .5rem; }
+.grille-ajout { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.grille-ajout button { display: flex; align-items: center; gap: .6rem; min-height: 56px; padding: .5rem .9rem; border: 1px solid var(--ligne); border-radius: 14px; background: var(--carte); color: var(--texte); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.grille-ajout button span { font-size: 1.25rem; width: 1.6rem; text-align: center; }
+.ligne-autre { display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 52px; padding: .35rem .3rem; border: 0; border-top: 1px solid var(--ligne); background: none; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.ligne-autre .ic { font-size: 1.3rem; width: 1.8rem; text-align: center; flex: none; }
+.ligne-autre > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; }
+.ligne-autre.plus { border-top: 0; margin-top: .5rem; }
+.choix-autre h3 { margin: .9rem 0 .2rem; font-size: .85rem; color: var(--doux); }
+.choix-autre h3 + .ligne-autre { border-top: 0; }
+.retour-ajout { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; min-height: 44px; padding: 0 .5rem 0 0; cursor: pointer; }
+.actions-note { display: flex; flex-wrap: wrap; gap: .5rem; }
 
 .ajout-ligne { display: flex; gap: .5rem; margin-bottom: .5rem; }
 .ajout-ligne input { flex: 1; min-width: 0; }
@@ -861,3 +870,28 @@ details:has(> summary > .chevron) > summary::-webkit-details-marker { display: n
 .heures-meteo .meta { font-size: .74rem; }
 .jour-meteo { display: grid; grid-template-columns: 5.2rem 1.8rem 5rem 1fr; align-items: center; min-height: 42px; border-top: 1px solid var(--ligne); }
 .jour-meteo:first-of-type { border-top: 0; }
+
+.choix-pers { position: relative; }
+.bouton-pers { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 46px; padding: .5rem .8rem; border: 1px solid var(--ligne); border-radius: 10px; background: var(--carte); color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.noms-pers { flex: 1; display: flex; flex-wrap: wrap; gap: .15rem .7rem; min-width: 0; }
+.nom-pers { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; }
+.liste-pers { margin-top: 4px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--carte); overflow: hidden; }
+.option-pers { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 44px; padding: .4rem .8rem; border: 0; border-top: 1px solid var(--ligne); background: none; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.option-pers:first-child { border-top: 0; }
+.option-pers.active { background: var(--accent-doux); font-weight: 700; }
+.coche-pers { width: 20px; height: 20px; border: 2px solid var(--ligne); border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; flex: none; }
+.option-pers.active .coche-pers { background: var(--accent); border-color: var(--accent); color: var(--carte); }
+.ok-pers { margin: .4rem .8rem; }
+.puce-meteo { font-size: .85rem; font-weight: 600; color: var(--doux); text-decoration: none; margin-left: auto; white-space: nowrap; }
+.puce-meteo[hidden] { display: none; }
+a.jour-meteo { color: var(--texte); text-decoration: none; }
+.repas-prevu { display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 48px; padding: .5rem .8rem; border: 1px solid var(--ligne); border-radius: 12px; background: var(--carte-2); color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.repas-prevu .nom-repas { flex: 0 0 2.6rem; font-weight: 700; color: var(--doux); }
+.repas-prevu .plat-prevu { flex: 1; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.repas-prevu .meta { font-weight: 500; }
+.repas-prevu.choisir-repas { background: none; border-style: dashed; }
+.repas-prevu.choisir-repas .plat-prevu { color: var(--accent); }
+.repas-prevu.sans { border: 0; background: none; cursor: default; }
+.barre-suite { display: flex; align-items: center; justify-content: space-between; }
+.menus-semaine .menu-jour, details.menu-jour > .repas { align-items: stretch; }
+.menus-semaine .repas { width: 100%; }
