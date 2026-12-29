@@ -190,7 +190,7 @@
 
   function texteQuand(t) {
     var p = [];
-    if (t.limite) p.push((t.en_retard ? 'Délai dépassé : ' : 'Au plus tard ') + D.jourCourt(t.date));
+    if (t.limite && t.date) p.push((t.en_retard ? 'Délai dépassé : ' : 'Au plus tard ') + D.jourCourt(t.date));
     else if (t.heure) p.push(D.heureLisible(t.heure));
     if (t.date_prevue) p.push('reporté');
     return p.join(' · ');
@@ -205,6 +205,51 @@
     return null;
   }
 
+  /** Une échéance se termine par un rendez-vous pris ou par « fait » (qui programme la suivante), pas par une simple coche. */
+  function cocherEcheance(t) {
+    if (t.source !== 'echeance' || t.fait) return false;
+    var e = S.table('ECHEANCES').find(function (x) { return x.id === t.echeance; }), P = App.pages.echeances;
+    if (!e) return false;
+    if (T.oui(e.sans_rdv)) { P.fait(e); return true; }
+    fiche(e.nom, function (f) {
+      return h('div.liste-choix', [['📅', 'Rendez-vous pris', 'Noter la date : il apparaîtra dans la semaine', P.rdvPris], ['✓', 'C\'est déjà fait', 'Et programmer la prochaine fois', P.fait]].map(function (x) {
+        return h('button.choix-grand', { type: 'button', onclick: function () { f.fermer(); x[3](e); } }, h('span.ic', x[0]), h('span', h('b', x[1]), h('div.meta', x[2])));
+      }));
+    });
+    return true;
+  }
+
+  /* ---------- À faire avant le… : le rappel reste là jusqu'à ce qu'on réponde ---------- */
+
+  var PREMIERS = [[3, '3 jours avant'], [7, '1 semaine avant'], [14, '2 semaines avant'], [30, '1 mois avant'], [60, '2 mois avant'], [90, '3 mois avant'], [180, '6 mois avant']];
+  var PUIS = [[1, 'chaque jour'], [3, 'tous les 3 jours'], [7, 'chaque semaine'], [14, 'toutes les 2 semaines'], [30, 'chaque mois']];
+  function champsRappel(avant, tous) {
+    var a = liste(PREMIERS, +avant || 14), b = liste(PUIS, +tous || 7), z = h('div', h('div.ligne-champs', champ('Premier rappel', a), champ('Puis', b)), h('p.aide', 'Et toujours trois jours avant, la veille et le jour même, tant que ce n\'est pas fait.'));
+    z.valeurs = function () { return { avant: a.value, tous: b.value }; };
+    z.ecouter = function (fn) { a.addEventListener('change', fn); b.addEventListener('change', fn); };
+    return z;
+  }
+  function dansJours(n) { return n <= 0 ? 'aujourd\'hui' : n === 1 ? 'demain' : n < 21 ? 'dans ' + n + ' jours' : n < 60 ? 'dans ' + Math.round(n / 7) + ' semaines' : 'dans ' + Math.round(n / 30.4) + ' mois'; }
+  function plusTard(t) {
+    var le = Moteur.prochainRappel(t, D.aujourdhui());
+    S.marquer(t, { rappel_le: le }, { message: 'On en reparle ' + D.jourCourt(le) });
+  }
+  function ligneAvant(t) {
+    var l = ligneTache(t, { attribution: !t.responsable });
+    return h('div.a-avant', l, h('div.actions-avant', h('span.meta', dansJours(t.rappel.reste)),
+      h('button.puce', { type: 'button', onclick: function () { plusTard(t); } }, 'Plus tard'),
+      h('button.puce', { type: 'button', onclick: function () { choisirJour(t); } }, '📅 Un jour')));
+  }
+  function choisirJour(t) {
+    fiche('Quand s\'en occuper ?', function (f) {
+      var auj = D.aujourdhui(), sam = D.ajouterJours(D.lundi(auj), D.jourSemaine(auj) >= 6 ? 12 : 5), d = entree({ type: 'date', min: auj, max: t.date, 'aria-label': 'Jour choisi' });
+      function fixer(j) { if (!j) return; if (j > t.date) j = t.date; S.marquer(t, { rappel_le: j }, { message: 'Noté pour ' + D.jourCourt(j) }); f.fermer(); }
+      d.addEventListener('change', function () { fixer(d.value); });
+      return h('div.pile', h('p', h('b', t.titre), h('br'), h('span.meta', 'À faire avant le ' + D.jourLong(t.date))),
+        h('div.choix', [['Demain', D.ajouterJours(auj, 1)], ['Ce week-end', sam], ['Lundi prochain', D.ajouterJours(D.lundi(auj), 7)]].filter(function (x) { return x[1] <= t.date; }).map(function (x) { return h('button.puce', { type: 'button', onclick: function () { fixer(x[1]); } }, x[0]); })), champ('Un autre jour', d));
+    });
+  }
+
   /** Ligne de tâche : case à cocher, titre, responsable. options : { jour, attribution } */
   function ligneTache(t, options) {
     options = options || {};
@@ -212,6 +257,7 @@
     var ligne = h('div.tache' + (t.fait ? '.faite' : '') + (t.en_retard ? '.retard' : '') + (t.limite && !t.fait ? '.limite' : '') + (t.important && !t.fait ? '.important' : '') + (t.peutetre && !t.fait ? '.peutetre' : '') + (t.routine ? '.routine' : ''));
     var caseCoche = h('button.coche', { 'aria-label': t.fait ? 'Remettre à faire' : 'Marquer comme fait', onclick: function (e) {
       e.stopPropagation();
+      if (cocherEcheance(t)) return;
       ligne.classList.toggle('faite');
       S.marquer(t, { fait: !t.fait });
     } }, t.fait ? '✓' : '');
@@ -236,7 +282,7 @@
       var k = S.table('CONTACTS').find(function (x) { return x.id === t.contact; });
       if (k && k.telephone) ligne.appendChild(h('a.bouton.icone.petit-contact', { href: 'tel:' + k.telephone.replace(/\s/g, ''), title: k.nom + ' : ' + k.telephone, 'aria-label': 'Appeler ' + k.nom, onclick: function (e) { e.stopPropagation(); } }, '📞'));
     }
-    if (options.reporter && !t.fait && t.date) {
+    if (options.reporter && !t.fait && t.date && !(t.rappel && t.date > D.aujourdhui())) {
       ligne.appendChild(h('button.reporter', { type: 'button', title: 'Reporter à demain', 'aria-label': 'Reporter à demain', onclick: function (e) {
         e.stopPropagation();
         var d = D.ajouterJours(t.date < D.aujourdhui() ? D.aujourdhui() : t.date, 1);
@@ -354,7 +400,7 @@
         c.appendChild(h('div.evenement-lie', h('h3', 'L\'événement concerné'), ligneOccurrence(evt),
           h('button.bouton.discret', { onclick: function () { ficheOccurrence(evt); } }, 'Voir le détail de l\'événement')));
       }
-      c.appendChild(h('button.bouton.principal', { onclick: function () { S.marquer(t, { fait: !t.fait }); f.fermer(); } }, t.fait ? 'Remettre à faire' : '✓ C\'est fait'));
+      c.appendChild(h('button.bouton.principal', { onclick: function () { f.fermer(); if (!cocherEcheance(t)) S.marquer(t, { fait: !t.fait }); } }, t.fait ? 'Remettre à faire' : '✓ C\'est fait'));
       if (t.source === 'manuel') {
         var titreT = entree({ value: t.titre, 'aria-label': 'Intitulé de la tâche' });
         titreT.addEventListener('change', function () { if (titreT.value.trim()) S.marquer(t, { titre: titreT.value.trim() }, { message: 'Tâche renommée' }); });
@@ -379,7 +425,15 @@
         if (k) c.appendChild(h('div.infos', h('p', h('b', 'Contact : '), k.nom, k.telephone ? ' · ' : '', k.telephone ? h('a', { href: 'tel:' + k.telephone.replace(/\s/g, '') }, k.telephone) : null,
           k.email ? ' · ' : '', k.email ? h('a', { href: 'mailto:' + k.email }, k.email) : null)));
       }
-      if (!t.fait) {
+      if (t.rappel && !t.fait) {
+        c.appendChild(h('div.infos', h('p', h('b', 'Prochain rappel : '), t.rappel.actif ? 'maintenant' : D.jourLong(t.rappel.prochain))));
+        c.appendChild(h('div.choix', h('button.puce', { type: 'button', onclick: function () { f.fermer(); plusTard(t); } }, 'Plus tard'), h('button.puce', { type: 'button', onclick: function () { f.fermer(); choisirJour(t); } }, '📅 Un jour')));
+        if (t.source === 'manuel') {
+          var cr = champsRappel(t.rappel_avant, t.rappel_tous);
+          cr.ecouter(function () { var v = cr.valeurs(); S.marquer(t, { rappel_avant: v.avant, rappel_tous: v.tous, rappel_le: '' }, { message: 'Rappels réglés' }); });
+          c.appendChild(h('details.detail-evt', h('summary', '🔔 Régler les rappels'), cr));
+        } else c.appendChild(h('button.bouton.discret', { type: 'button', onclick: function () { f.fermer(); App.pages.echeances.editer(S.table('ECHEANCES').find(function (x) { return x.id === t.echeance; })); } }, '✎ Modifier l\'échéance et ses rappels'));
+      } else if (!t.fait) {
         var auj0 = D.aujourdhui(), base0 = t.date && t.date > auj0 ? t.date : auj0, js0 = D.jourSemaine(auj0);
         var samedi = D.ajouterJours(D.lundi(auj0), js0 >= 6 ? 12 : 5);
         var rep = function (libelle, chg) { return h('button.puce', { type: 'button', onclick: function () { S.marquer(t, chg, { message: 'Repoussé : ' + libelle.toLowerCase() }); f.fermer(); } }, libelle); };
@@ -387,10 +441,10 @@
           rep('Demain', { date: D.ajouterJours(base0, 1) }),
           rep('Ce week-end', t.source === 'manuel' ? { date: '', semaine: D.lundi(samedi), periode: 'weekend' } : { date: samedi }),
           rep('Semaine prochaine', t.source === 'manuel' ? { date: '', semaine: D.ajouterJours(D.lundi(auj0), 7), periode: '' } : { date: D.ajouterJours(D.lundi(auj0), 7) }),
-          t.source === 'manuel' ? rep('Plus tard (sans date)', { date: '', semaine: '', periode: '' }) : null)));
+          t.source === 'manuel' ? rep('🗂 Pas pressé', { date: '', semaine: '', periode: 'plustard' }) : null)));
       }
       var report = entree({ type: 'date', value: (t.glisse ? '' : t.date) || '' });
-      c.appendChild(champ(t.source === 'manuel' ? 'Date précise' : 'Reporter au', report));
+      if (t.source !== 'echeance') c.appendChild(champ(t.limite && t.source === 'manuel' ? 'Date limite' : t.source === 'manuel' ? 'Date précise' : 'Reporter au', report));
       report.addEventListener('change', function () { S.marquer(t, { date: report.value }, { message: 'Date changée' }); });
       var notes = h('textarea', { rows: 2, placeholder: 'Note (facultatif)' });
       notes.value = t.notes || '';
@@ -449,6 +503,25 @@
     }, h('span.ic', o.icone || '•'), h('div', h('div.titre-ev', o.titre, o.source === 'tac' ? h('span.badge', 'TAC') : null), h('div.meta', meta.join(' · '))));
   }
 
+  /** Événement pendant l'école : manque-t-il la classe ? la cantine ? Deux réponses, et les rappels suivent. */
+  function blocEcole(o, f) {
+    if ((o.source !== 'tac' && o.source !== 'interne') || ['repere', 'trajet', 'conges', 'malade', 'cantine'].indexOf(o.type) >= 0) return null;
+    var enfants = o.personnes.filter(function (id) { return (S.personne(id) || {}).role === 'enfant'; });
+    if (!enfants.length) return null;
+    var occs = S.calcul(o.date, o.date_fin).occurrences.filter(function (a) { return a.source === 'activite' && !a.annule && a.personnes.some(function (p) { return enfants.indexOf(p) >= 0; }); });
+    var ecole = occs.filter(function (a) { return a.type === 'ecole'; });
+    if (!ecole.length) return null;
+    var touche = o.journee || o.date !== o.date_fin || ecole.some(function (a) { return o.debut < a.fin && (o.fin || o.debut) > a.debut; }), dort = Moteur.cantine(S.donnees());
+    if (!touche && !o.cantine && !(o.debut < '14:00' && (o.fin || o.debut) > '11:00')) return null;
+    var e = Moteur.effetEcole(o, S.donnees()), absent = o.ecole ? o.ecole === 'absent' : e.some(function (x) { return x.ecole.length; }), sans = e.some(function (x) { return x.cantine.length; });
+    var note = enfants.some(function (p) { return (dort.oui[o.date] || []).indexOf(p) >= 0; }), mange = note || ecole.some(function (a) { return a.debut <= '12:00' && a.fin >= '13:00'; });
+    function choix(champNom, options, actif) {
+      return h('div.choix', options.map(function (x) { return h('button.puce' + (actif === x[0] ? '.active' : ''), { type: 'button', onclick: function () { var l = {}; l[champNom] = x[0]; S.majOccurrence(o.ref, l); f.fermer(); } }, x[1]); }));
+    }
+    return h('div.bloc-ecole', champ('Pendant ce temps, l\'école', choix('ecole', [['present', '🏫 Reste avec sa classe'], ['absent', '🚪 Manque l\'école']], absent ? 'absent' : 'present')),
+      champ('Et la cantine ce jour-là', choix('cantine', [['oui', '🍽 Y mange'], ['non', '🏠 N\'y mange pas']], sans || !mange ? 'non' : 'oui'), !mange && !o.cantine ? 'Pas de cantine prévue ce jour-là : personne à prévenir.' : null));
+  }
+
   function ficheOccurrence(o) {
     fiche((o.icone ? o.icone + ' ' : '') + o.titre, function (f) {
       var c = h('div.pile');
@@ -457,13 +530,14 @@
         o.personnes.length ? h('p', h('b', 'Pour : '), T.enumerer(o.personnes.map(S.nom))) : h('p.aide', o.source === 'tac' ? 'Personne reconnue : associez la couleur TAC dans Personnes, ou ajoutez un prénom dans le titre.' : ''),
         o.lieu ? h('p', h('b', 'Lieu : '), o.lieu) : null,
         o.affaires ? h('p', h('b', 'À prévoir : '), o.affaires) : null,
-        o.scolaire ? h('p', '🏫 Pendant l\'école : pas de trajet, personne à prévenir.') : o.type === 'repere' ? h('p', '🎂 Simple repère : aucune tâche.') : null,
+        o.type === 'cantine' ? h('p', '🍽 Déjeuner à la cantine : rien à prévenir.') : o.scolaire ? h('p', '🏫 Pendant l\'école : pas de trajet, personne à prévenir.') : o.type === 'repere' ? h('p', '🎂 Simple repère : aucune tâche.') : null,
         h('p.aide', o.source === 'tac' ? 'Vient de l\'agenda TAC.' : o.source === 'activite' ? 'Activité régulière.' : 'Saisi dans l\'outil' + (o.tac_id ? ', recopié dans TAC.' : '.'))));
       if (o.source === 'tac') {
         c.appendChild(champ('Pour qui (dans l\'outil)', choixPersonnes({ multiple: true, valeur: o.personnes,
           onchange: function (v) { S.majOccurrence(o.ref, { personnes: v || '' }); } })));
       }
-      if (o.scolaire || o.type === 'repere') { /* pas de trajet */ }
+      var be = blocEcole(o, f); if (be) c.appendChild(be);
+      if (o.scolaire || o.type === 'repere' || o.type === 'cantine') { /* pas de trajet */ }
       else if ((o.besoin_conduite || o.conducteur || o.conducteur_retour) && o.source === 'interne') {
         c.appendChild(champ('Qui fait le trajet ?', choixPersonnes({ valeur: o.conducteur === '-' ? '' : o.conducteur, roles: ['parent', 'aide', 'proche'], avecAutre: true, avecVide: true, libelleVide: 'Pas de trajet',
           onchange: function (v) { S.enregistrer('EVENEMENTS', { id: o.source_id, conducteur: v || '-' }, { message: v ? 'Trajet : ' + S.nom(v) : 'Pas de trajet' }); } })));
@@ -568,7 +642,8 @@
           ['📓', 'Note', function (t) { P.carnet.editer({ texte: t }); }], ['💌', 'Pensée', function (t) { P.pensees.ecrire({ texte: t }); }],
           ['💡', 'Idée', function (t) { P.idees.editer({ titre: t }); }], ['🛠', 'Projet', function (t) { P.chantiers.editer({ titre: t }); }],
           ['🎉', 'Fête', function (t) { P.projets.editer({ nom: t }); }], ['🧳', 'Voyage', function (t) { P.bagages.editerDeplacement({ nom: t }); }],
-          ['🎬', 'Film', function (t) { P.idees.editer({ titre: t, genre: 'film' }); }], ['💬', 'Mot d\'enfant', function (t) { P.mots.editer({ texte: t }); }]];
+          ['💬', 'Mot d\'enfant', function (t) { P.mots.editer({ texte: t }); }],
+          ['⏳', 'Avant le…', function (t) { P.echeances.editer({ nom: t, categorie: 'autre', periodicite: 0, reserver_avant: 30, sans_rdv: 'oui' }); }], ['🗂', 'Pas pressé', function (t) { P.paspresse.editer(t); }], ['🎁', 'Cadeau', function (t) { P.cadeaux.editer({ titre: t }); }]];
         if (!options.message) c.appendChild(h('div.autres-ajouts', autres.map(function (x) {
           return h('button', { type: 'button', onclick: function () { var a = zone.querySelector('[autofocus]'), t = a && a.value ? a.value.trim() : ''; f.fermer(); x[2](t); } }, h('span', x[0]), x[1]);
         })));
@@ -605,15 +680,20 @@
   var VERBES_TACHE = /^(appeler|telephoner|rappeler|prendre|envoyer|ecrire|repondre|penser|faire|preparer|reserver|payer|inscrire|remplir|chercher|recuperer|deposer|ranger|laver|trier|commander|reparer|verifier|signer|renouveler|imprimer|ramener|rendre|demander|organiser|emballer|trouver|changer|nettoyer|mettre|sortir|vider|resilier|souscrire|declarer|scanner|relancer|regarder|lire|noter|apporter|rapporter|prevoir|confirmer|completer|regler|prevenir|passer|donner|aller|installer|racheter|recoudre|photocopier)\b/;
 
   /** Que veut dire cette ligne ? Une tâche, un rendez-vous, ou des courses. */
-  var UN_JOUR = /^\s*(?:un de ces jours|un jour|chantier)\s*[:,]?\s+|\s+(?:un de ces jours|un jour|à l'occasion|a l'occasion|quand on pourra)\s*$/i;
+  var UN_JOUR = /^\s*(?:un de ces jours|un jour|chantier)\s*[:,]?\s+|\s+(?:un de ces jours|un jour|à l'occasion|a l'occasion|l'occasion se présente)\s*$/i;
+  // « acheter des rideaux, pas pressé » : dans la liste « Pas pressé »
+  var PAS_PRESSE = /\s*[,(]?\s*\b(?:pas press[ée]e?s?|pas urgente?s?|rien ne presse|quand on (?:peut|pourra)|quand j'aurai le temps|plus tard)(?![a-zà-ÿ])\)?\s*/i;
   function classer(texte) {
     var n = T.norm(texte), a = u.analyserSaisie(texte);
+    if (PAS_PRESSE.test(texte)) { var sans = texte.replace(PAS_PRESSE, ' ').trim(); if (sans) return { type: 'paspresse', a: u.analyserSaisie(sans), texte: sans }; }
     // « repeindre la chambre un jour » : pas de date, c'est pour la réserve des chantiers
     if (UN_JOUR.test(texte) && !a.date) return { type: 'chantier', texte: texte.replace(UN_JOUR, ' ').trim() };
     var courses = n.match(/^(?:acheter|racheter|plus de|il manque|manque|courses?\s*:)\s*(.*)$/);
     if (courses) {
       var reste = courses[1].trim(), mots = reste.split(/\s+/).filter(Boolean).length;
       var connu = S.table('PRODUITS').some(function (p) { return T.norm(p.nom) && reste.indexOf(T.norm(p.nom)) === 0; });
+      // Des rideaux ne sont pas une course de la semaine : un achat particulier, sans urgence
+      if (!a.date && !connu && !/,/.test(reste) && /^(acheter|racheter)\b/.test(n) && App.pages.courses.rayonDe(reste) === 'Divers') return { type: 'paspresse', a: a, texte: texte };
       if (!a.date && (connu || mots <= 3 || /,/.test(reste))) return { type: 'course', texte: texte.replace(/^\s*(acheter|racheter|plus de|il manque|manque|courses?\s*:)\s*/i, '').replace(/^(du|de la|de l'|des|le|la|les|un|une)\s+/i, '') };
     }
     if (VERBES_TACHE.test(n) || /^acheter\b/.test(n)) return { type: 'tache', a: a };
@@ -695,7 +775,7 @@
     c.appendChild(carnet);
     var forces = {};   // type choisi à la main pour une ligne
     var items = [];
-    var ICONES = { tache: '✓', evenement: '📅', course: '🛒', chantier: '🛠' }, NOMS = { tache: 'Tâche', evenement: 'Rendez-vous', course: 'Courses', chantier: 'Un jour' }, ORDRE = ['tache', 'evenement', 'course', 'chantier'];
+    var ICONES = { tache: '✓', evenement: '📅', course: '🛒', chantier: '🛠', paspresse: '🗂' }, NOMS = { tache: 'Tâche', evenement: 'Rendez-vous', course: 'Courses', chantier: 'Un jour', paspresse: 'Pas pressé' }, ORDRE = ['tache', 'paspresse', 'evenement', 'course', 'chantier'];
 
     function lire() {
       return zoneTexte.value.split('\n').map(function (l) { return l.replace(/^[\s\-•*]+/, '').trim(); }).filter(Boolean).map(function (l, i) {
@@ -710,13 +790,14 @@
       if (k.type === 'course') { var n = k.texte.split(/[,;]/).filter(function (x) { return x.trim(); }).length; return n > 1 ? n + ' articles' : 'à la liste de courses'; }
       var a = k.a || u.analyserSaisie(k.ligne), bits = [];
       if (k.type === 'chantier') bits.push('dans la réserve des chantiers, sans date');
+      else if (k.type === 'paspresse') bits.push(a.date ? 'avant le ' + D.jourCourt(a.date) : 'dans la liste « Pas pressé »');
       else if (k.type === 'evenement') {
         bits.push(D.jourCourt(a.date || D.aujourdhui()) + (a.debut ? ' à ' + D.heureLisible(a.debut) : ', toute la journée'));
         var p = Moteur.detecterPersonnes(k.ligne, '', S.donnees());
         if (p.length) bits.push(T.enumerer(p.map(S.nom)));
       } else {
         var sm = !a.date && semaineDe(k.ligne);
-        if (a.date && /\b(avant|au plus tard|d'ici)\b/.test(T.norm(k.ligne))) bits.push('au plus tard');
+        if (a.date && /\b(avant|au plus tard|d'ici)\b/.test(T.norm(k.ligne))) bits.push('🔔 avec des rappels avant le');
         bits.push(sm ? (sm.weekend ? '📝 ce week-end, samedi ou dimanche (' + D.jourCourt(D.ajouterJours(sm.lun, 5)) + ')' : '📝 à placer, semaine du ' + D.jourCourt(sm.lun)) : a.date ? D.jourCourt(a.date) + (a.debut ? ' à ' + D.heureLisible(a.debut) : '') : 'sans date');
         var g = devinerGenre(k.ligne), ct = devinerContact(k.ligne);
         if (ct) bits.push((g === 'appel' ? '📞 ' : '') + ct.nom);
@@ -739,11 +820,11 @@
           h('button.type-note.' + k.type, { type: 'button', title: 'Changer : tâche, rendez-vous, courses ou chantier', onclick: function () {
             forces[k.cle] = ORDRE[(ORDRE.indexOf(k.type) + 1) % ORDRE.length]; maj();
           } }, ICONES[k.type], h('span', NOMS[k.type])),
-          h('div', h('div.texte-note', k.type === 'course' || k.type === 'chantier' ? k.texte : (k.type === 'tache' && !(k.a && k.a.date) && semaineDe(k.ligne)) ? semaineDe(k.ligne).reste : ((k.a && k.a.titre) || k.ligne).replace(/\s+(avant|au plus tard|d'ici)\s*(le)?\s*$/i, '')), h('div.meta', detail(k))),
-          h('button.icone.petit', { type: 'button', 'aria-label': 'Plus d\'options', title: 'Plus d\'options', onclick: function () { if (k.type === 'chantier') { f.fermer(); App.pages.chantiers.editer({ titre: k.texte }); } else versDetail(k.type, k.ligne); } }, '⋯')));
+          h('div', h('div.texte-note', k.type === 'course' || k.type === 'chantier' || k.type === 'paspresse' ? k.texte : (k.type === 'tache' && !(k.a && k.a.date) && semaineDe(k.ligne)) ? semaineDe(k.ligne).reste : ((k.a && k.a.titre) || k.ligne).replace(/\s+(avant|au plus tard|d'ici)\s*(le)?\s*$/i, '')), h('div.meta', detail(k))),
+          h('button.icone.petit', { type: 'button', 'aria-label': 'Plus d\'options', title: 'Plus d\'options', onclick: function () { if (k.type === 'chantier') { f.fermer(); App.pages.chantiers.editer({ titre: k.texte }); } else if (k.type === 'paspresse') { f.fermer(); App.pages.paspresse.editer(k.texte); } else versDetail(k.type, k.ligne); } }, '⋯')));
       });
       if (items.length) lignes.appendChild(h('p.aide', 'Touchez l\'icône pour changer le type, ⋯ pour plus d\'options.'));
-      zoneQui.hidden = !items.some(function (k) { return k.type === 'tache' && !(k.note && k.note.responsable); });
+      zoneQui.hidden = !items.some(function (k) { return (k.type === 'tache' || k.type === 'paspresse') && !(k.note && k.note.responsable); });
       bouton.disabled = !items.length && !photos.length; carnet.hidden = bouton.disabled;
       bouton.textContent = items.length > 1 ? 'Enregistrer les ' + items.length : 'Enregistrer';
     }
@@ -754,11 +835,15 @@
       if (!zoneTexte.value.trim() && photos.length) zoneTexte.value = photos.some(petits.estVocal) ? 'Écouter le vocal' : 'Voir la photo';   // rien d'écrit : la pièce jointe suffit
       items = lire();
       if (!items.length) return;
-      var n = { tache: 0, evenement: 0, course: 0, chantier: 0 };
+      var n = { tache: 0, evenement: 0, course: 0, chantier: 0, paspresse: 0 };
       var ph = photos.join(','), original = message && joindre.checked ? message.slice(0, 1500) : '';
-      if (ph && !items.some(function (k) { return k.type === 'tache' || k.type === 'evenement'; })) { u.toast('Une photo ou un vocal se joint à une tâche ou à un rendez-vous', { erreur: true }); return; }
+      if (ph && !items.some(function (k) { return k.type === 'tache' || k.type === 'evenement' || k.type === 'paspresse'; })) { u.toast('Une photo ou un vocal se joint à une tâche ou à un rendez-vous', { erreur: true }); return; }
       items.forEach(function (k) {
         if (k.type === 'course') { n.course += App.pages.courses.ajouter(k.texte) || 0; return; }
+        if (k.type === 'paspresse') {
+          App.pages.paspresse.noter(k.texte, { responsable: k.note.responsable || qui.valeur(), important: k.note.important ? 'oui' : '', notes: [k.note.notes, original].filter(Boolean).join('\n'), photos: ph });
+          n.paspresse++; return;
+        }
         if (k.type === 'chantier') {
           App.pages.chantiers.noter(k.texte.replace(/^./, function (x) { return x.toUpperCase(); }), { responsable: k.note.responsable || '', important: k.note.important ? 'oui' : '', notes: k.note.notes || '' });
           n.chantier++; return;
@@ -781,7 +866,7 @@
           important: k.note.important ? 'oui' : '', peutetre: k.note.peutetre ? 'oui' : '', notes: [k.note.notes, original].filter(Boolean).join('\n'), moment: k.note.moment || options.moment || '' }, { message: false });
         n.tache++;
       });
-      var msg = [n.tache ? n.tache + ' tâche' + (n.tache > 1 ? 's' : '') : '', n.evenement ? n.evenement + ' rendez-vous' : '', n.course ? n.course + ' course' + (n.course > 1 ? 's' : '') : '', n.chantier ? n.chantier + ' chantier' + (n.chantier > 1 ? 's' : '') : ''].filter(Boolean).join(', ');
+      var msg = [n.tache ? n.tache + ' tâche' + (n.tache > 1 ? 's' : '') : '', n.evenement ? n.evenement + ' rendez-vous' : '', n.course ? n.course + ' course' + (n.course > 1 ? 's' : '') : '', n.chantier ? n.chantier + ' chantier' + (n.chantier > 1 ? 's' : '') : '', n.paspresse ? n.paspresse + ' dans « Pas pressé »' : ''].filter(Boolean).join(', ');
       var dejaLa = items.some(function (k) { return k.type === 'course'; }) && !n.course;
       u.toast((msg ? 'Ajouté : ' + msg : '') + (dejaLa ? (msg ? ' (courses déjà sur la liste)' : 'Déjà sur la liste de courses') : ''));
       f.fermer();
@@ -929,7 +1014,10 @@
     var heure = entree({ type: 'time', value: options.heure || '' });
     var limite = h('input', { type: 'checkbox' });
     c.appendChild(h('div.ligne-champs', champ('Quand (facultatif)', date), champ('Heure', heure)));
-    c.appendChild(h('label.case', limite, ' C\'est une date limite (à faire au plus tard ce jour-là)'));
+    c.appendChild(h('label.case', limite, ' À faire avant cette date (avec des rappels)'));
+    var rappels = champsRappel(14, 7), zoneRappels = h('div', { hidden: true }, rappels);
+    c.appendChild(zoneRappels);
+    limite.addEventListener('change', function () { zoneRappels.hidden = !limite.checked; });
     var resp = choixPersonnes({ valeur: S.moi(), roles: ['parent'], avecDeux: true, avecVide: true, libelleVide: 'À attribuer' });
     resp.fixer(S.moi());
     c.appendChild(champ('Qui s\'en occupe', resp));
@@ -967,6 +1055,7 @@
       if (a.date) date.value = a.date;
       if (a.debut && !heure.value) heure.value = a.debut;
       titre.dataset.propre = a.titre;
+      if (a.date && /\b(avant|au plus tard|d'ici)\b/.test(T.norm(titre.value))) { limite.checked = true; zoneRappels.hidden = false; titre.dataset.propre = a.titre.replace(/\s*(avant|au plus tard|d'ici)\s*(le)?\s*$/i, '').trim() || a.titre; }
       if (!dom.dataset.touche) dom.value = devinerDomaine(titre.value);
     }, 250));
     dom.addEventListener('change', function () { dom.dataset.touche = '1'; });
@@ -983,8 +1072,8 @@
           depuis: debut, au: jusqua.value, domaine: dom.value, responsable: resp.valeur(), decalage: 0, heure: heure.value, limite: limite.checked ? 'oui' : '', privee: pv },
           { message: 'Tâche répétée créée' });
       } else {
-        var ct = devinerContact(titre.value);
-        S.enregistrer('TACHES', { id: u.uid('tm'), titre: t, date: date.value, heure: heure.value, limite: limite.checked ? 'oui' : '', domaine: dom.value,
+        var ct = devinerContact(titre.value), vr = limite.checked && date.value ? rappels.valeurs() : { avant: '', tous: '' };
+        S.enregistrer('TACHES', { id: u.uid('tm'), titre: t, date: date.value, heure: heure.value, limite: limite.checked ? 'oui' : '', rappel_avant: vr.avant, rappel_tous: vr.tous, domaine: dom.value,
           genre: devinerGenre(titre.value), contact: ct ? ct.id : '', responsable: resp.valeur(), source: 'manuel', fait: '', privee: pv, moment: options.moment || '' }, { message: pv ? 'Tâche ajoutée (visible par vous seul)' : 'Tâche ajoutée' });
       }
       f.fermer();
@@ -1081,6 +1170,7 @@
     vocal: vocal, texteBruit: texteBruit, bruyant: bruyant, BRUIT_DEFAUT: BRUIT_DEFAUT, blocRetards: blocRetards, lireNote: lireNote, MOMENTS: MOMENTS, pastille: pastille, couleur: couleur, nomCourt: nomCourt, barreCouleurs: barreCouleurs, choixPersonnes: choixPersonnes, fiche: fiche,
     champ: champ, entree: entree, liste: liste, choixJours: choixJours, ligneTache: ligneTache, imprevu: imprevu, evenementDeTache: evenementDeTache, choisirProche: choisirProche, boutonsTrajet: boutonsTrajet, ficheTache: ficheTache,
     ligneOccurrence: ligneOccurrence, ficheOccurrence: ficheOccurrence, ajoutRapide: ajoutRapide, heures: heures, choisirResponsable: choisirResponsable,
-    devinerDomaine: devinerDomaine
+    ligneAvant: ligneAvant, champsRappel: champsRappel, dansJours: dansJours, PREMIERS: PREMIERS, PUIS: PUIS,
+    devinerDomaine: devinerDomaine, devinerGenre: devinerGenre, devinerContact: devinerContact
   };
 })(window.App);

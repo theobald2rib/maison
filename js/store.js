@@ -108,6 +108,8 @@
       var r = Moteur.calculer(donnees(), du, au), qui = moi();
       // Tâches privées : seule la personne qui les a créées les voit
       r.taches = r.taches.filter(function (t) { return !t.privee || t.privee === qui; });
+      r.avant = r.avant.filter(function (t) { return !t.privee || t.privee === qui; });
+      r.pasPresse = r.pasPresse.filter(function (t) { return !t.privee || t.privee === qui; });
       memo[k] = r;
     }
     return memo[k];
@@ -255,7 +257,7 @@
       ligne.fait_le = changement.fait ? u.maintenant() : '';
     }
     appliquerLocal({ table: 'TACHES', ligne: ligne });
-    etat.file.push({ type: 'marquer', table: 'TACHES', ligne: ligne, date: t.date });
+    etat.file.push({ type: 'marquer', table: 'TACHES', ligne: ligne, date: t.rappel ? t.rappel.prochain : t.date });
     u.ecrireLocal('file', etat.file); sauverCopie(); notifier(); viderFile();
     // Une tâche issue d'un chantier le fait avancer
     var suite = 'fait' in changement && t.chantier && App.pages.chantiers ? App.pages.chantiers.suiteTache(t, !!changement.fait) : '';

@@ -76,7 +76,9 @@ App.SCHEMA = {
   "conducteur_retour",
   "personnes",
   "annule",
-  "notes"
+  "notes",
+  "ecole",
+  "cantine"
  ],
  "PERIODES": [
   "id",
@@ -147,7 +149,10 @@ App.SCHEMA = {
   "chantier",
   "chantier_etape",
   "photos",
-  "merci"
+  "merci",
+  "rappel_avant",
+  "rappel_tous",
+  "rappel_le"
  ],
  "ECHEANCES": [
   "id",
@@ -164,7 +169,9 @@ App.SCHEMA = {
   "responsable",
   "contact",
   "notes",
-  "actif"
+  "actif",
+  "rappel_tous",
+  "sans_rdv"
  ],
  "CONTACTS": [
   "id",
@@ -387,5 +394,22 @@ App.SCHEMA = {
   "privee",
   "cree_par",
   "modifiee_le"
+ ],
+ "CADEAUX": [
+  "id",
+  "titre",
+  "pour",
+  "pour_autre",
+  "occasion",
+  "prix",
+  "lien",
+  "notes",
+  "photos",
+  "statut",
+  "offert_le",
+  "privee",
+  "ajoute_par",
+  "cree_le",
+  "envie"
  ]
 };
