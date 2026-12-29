@@ -207,23 +207,6 @@
 
   /* ---------- Rappels par courriel : le soir pour demain, le dimanche pour la semaine ---------- */
 
-  function blocRappels() {
-    var b = h('section.bloc', h('h2', 'Rappels par courriel'),
-      h('p.aide', 'Un message court : le soir, ce qu\'il reste à faire et le programme de demain ; le dimanche, la semaine qui vient. Seules les adresses écrites ici les reçoivent.'));
-    function heures(id, defaut) {
-      var l = ui.liste([['', 'Jamais']].concat([17, 18, 19, 20, 21, 22].map(function (x) { return [String(x), 'Vers ' + x + ' h']; })), reglage(id));
-      l.addEventListener('change', function () {
-        if (l.value && !dest.value.trim() && S.etat.utilisateur) { dest.value = S.etat.utilisateur.email; fixer('rappel_destinataires', dest.value); }   // soi-même seulement
-        fixer(id, l.value); u.toast('Rappel enregistré'); });
-      return l;
-    }
-    var dest = ui.entree({ type: 'text', value: reglage('rappel_destinataires'), placeholder: 'votre adresse' });
-    dest.addEventListener('change', function () { fixer('rappel_destinataires', dest.value.trim()); u.toast('Destinataires enregistrés'); });
-    b.appendChild(h('div.ligne-champs', ui.champ('Chaque soir', heures('rappel_soir')), ui.champ('Le dimanche', heures('rappel_dimanche'))));
-    b.appendChild(ui.champ('Envoyer à', dest, 'Adresses séparées par des virgules.'));
-    return b;
-  }
-
   /* ---------- Heures de bruit (bricolage, tondeuse) ---------- */
 
   function blocBruit() {
@@ -239,31 +222,25 @@
 
   /* ---------- Raccourcis du téléphone ---------- */
 
+  var BOUTONS = [['r-bilan', 'Bilan', 'Ce qu\'il reste, demain, ce qui vient', '#/bilan'], ['r-course', 'Course', 'Ajouter un article, avec quantité', '#/ajout?mode=course'], ['r-dicter', 'Dicter', 'Le micro s\'ouvre directement', '#/ajout?mode=note&dicter=1'],
+    ['r-journee', 'Ma journée', 'C\'est aussi ce qu\'ouvre l\'icône 🏡', '#/journee'], ['r-soir', 'Ce soir', 'À faire ce soir, programme de demain', '#/soir'], ['r-imprevu', 'Imprévu', 'Enfant malade, école fermée…', '#/imprevu'],
+    ['r-rdv', 'Rendez-vous', 'Ajouter à l\'agenda en une phrase', '#/ajout?mode=evenement'], ['r-semaine', 'Semaine', 'Le programme de la semaine', '#/semaine'], ['r-course', 'Pas pressé', 'Achats et démarches sans urgence', '#/paspresse']];
   function blocRaccourcis() {
     var base = location.origin + location.pathname;
-    var b = h('section.bloc', h('h2', 'Boutons sur l\'écran d\'accueil du téléphone'),
+    return h('section.bloc', h('h2', '📱 Boutons sur l\'écran d\'accueil'),
+      h('p', 'L\'icône 🏡 ouvre « Ma journée ». Pour ajouter les boutons Bilan, Course et Dicter :'),
       h('ol.etapes-raccourcis',
-        h('li', 'Installez l\'application : dans Chrome, menu ⋮ › « Ajouter à l\'écran d\'accueil » (ou « Installer l\'application »).'),
-        h('li', 'Appui long sur l\'icône 🏡 Organisation : les raccourcis ci-dessous apparaissent.'),
-        h('li', 'Gardez le doigt sur un raccourci et faites-le glisser sur l\'écran d\'accueil : il devient un bouton à part. Recommencez pour chacun.')),
-      h('p.aide', 'Après une mise à jour, Chrome peut mettre un jour ou deux à afficher les nouveaux raccourcis. Android en montre 4 ou 5 dans le menu selon le téléphone.'));
-    [['r-course', 'Course', 'Ajouter un article, avec quantité', '#/ajout?mode=course'],
-     ['r-dicter', 'Dicter', 'Le micro s\'ouvre directement', '#/ajout?mode=note&dicter=1'],
-     ['r-soir', 'Ce soir', 'Ce qu\'il reste à faire, le programme de demain', '#/soir'],
-     ['r-imprevu', 'Imprévu', 'Enfant malade, école fermée…', '#/imprevu'],
-     ['r-rdv', 'Rendez-vous', 'Ajouter à l\'agenda en une phrase', '#/ajout?mode=evenement'],
-     ['r-semaine', 'Semaine', 'Le programme de la semaine', '#/semaine']].forEach(function (x) {
-      b.appendChild(h('div.raccourci', h('img', { src: 'icons/' + x[0] + '.png', alt: '', width: 40, height: 40 }),
-        h('div', h('b', x[1]), h('div.meta', x[2])),
-        h('a.bouton.discret', { href: x[3] }, 'Essayer')));
-    });
-    b.appendChild(h('details', h('summary', 'Autre méthode : un lien par bouton'),
-      h('p.aide', 'Avec une application de raccourcis (par ex. « Shortcut Maker »), créez un raccourci « Site web » vers l\'un de ces liens :'),
-      [['Course', '#/ajout?mode=course'], ['Dicter', '#/ajout?mode=note&dicter=1'], ['Ce soir', '#/soir'], ['Imprévu', '#/imprevu']].map(function (x) {
-        return h('p.meta', h('b', x[0] + ' : '), base + x[1]);
-      })));
-    return b;
+        h('li', 'Installez l\'application : dans Chrome, menu ⋮ › « Ajouter à l\'écran d\'accueil » › « Installer ».'),
+        h('li', 'Gardez le doigt appuyé sur l\'icône 🏡 : Bilan, Course et Dicter apparaissent.'),
+        h('li', 'Gardez le doigt sur l\'un d\'eux et faites-le glisser sur l\'écran : il devient un bouton à part.')),
+      h('p.aide', 'Chrome sur Android n\'affiche que trois raccourcis, et met parfois un jour ou deux à les actualiser.'),
+      h('details.detail-evt', h('summary', 'Un bouton pour une autre page'),
+        h('p.aide', 'Avec une application gratuite de raccourcis (par exemple « Shortcut Maker »), créez un raccourci de type « lien » avec l\'adresse copiée ici.'),
+        BOUTONS.map(function (x) {
+          return h('div.raccourci', h('img', { src: 'icons/' + x[0] + '.png', alt: '', width: 40, height: 40 }), h('div', h('b', x[1]), h('div.meta', x[2])),
+            h('button.bouton.discret.petit', { type: 'button', onclick: function () { var l = base + x[3]; (navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject()).then(function () { u.toast('Adresse copiée'); }, function () { u.toast(l, { duree: 8000 }); }); } }, 'Copier'));
+        })));
   }
 
-  App.pages.rentree = { assistant: assistant, joursSansEcole: joursSansEcole, vacancesAuto: vacancesAuto, blocRappels: blocRappels, blocRaccourcis: blocRaccourcis, blocBruit: blocBruit, lireDates: lireDates, appliquer: appliquer, zone: zone };
+  App.pages.rentree = { assistant: assistant, joursSansEcole: joursSansEcole, vacancesAuto: vacancesAuto, blocRaccourcis: blocRaccourcis, blocBruit: blocBruit, lireDates: lireDates, appliquer: appliquer, zone: zone };
 })(window.App);

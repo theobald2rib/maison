@@ -65,6 +65,8 @@
     var brouillons = r.taches.filter(function (t) { return !t.date && t.semaine && !t.fait && (t.semaine === lun || (lun === lunAuj && t.semaine < lun)); });
     var sansDate = r.taches.filter(function (t) { return !t.date && !t.semaine; });
     if (vue !== 'trajets') zone.appendChild(blocAPlacer(brouillons, lun, auj));
+    var attente = App.pages.paspresse.liste().filter(function (t) { return !t.date; }).length;
+    if (vue !== 'trajets' && attente && lun >= lunAuj) zone.appendChild(h('a.lien-placer', { href: '#/paspresse' }, '🗂 Piocher dans « Pas pressé » (' + attente + ')'));
 
     if (vue === 'trajets') { zone.appendChild(grilleTrajets(S.calcul(lun, dim), lun)); return; }
     if (vue === 'personnes') zone.appendChild(parResponsable(r, lun, dim, sansDate));
@@ -265,6 +267,7 @@
 
         // 3. Délais
         var delais = r.taches.filter(function (t) { return t.limite && !t.fait; });
+        delais = delais.concat(r.avant.filter(function (t) { return delais.indexOf(t) < 0 && t.rappel.prochain <= dim; }));
         c.appendChild(etape(3, 'Les délais à tenir (crèche, cantine, baby-sitter…)', !delais.length,
           delais.length ? h('div.taches', delais.map(function (t) { return ui.ligneTache(t, { jour: true }); })) : h('p.calme', 'Aucun délai cette semaine.')));
 

@@ -258,14 +258,73 @@
     }, function () { /* hors connexion : pas de météo, rien à signaler */ });
     return b;
   }
+  function libelleTemps(code) { return code <= 0 ? 'Grand soleil' : code <= 1 ? 'Beau temps' : code <= 2 ? 'Quelques nuages' : code <= 3 ? 'Couvert' : code <= 48 ? 'Brouillard' : code >= 95 ? 'Orages' : icone(code) === '❄️' ? 'Neige' : code <= 57 ? 'Bruine' : 'Pluie'; }
+  /**
+   * Meilleur moment pour sortir : de jour, sec, sans vent fort ni grosse chaleur, deux heures au moins ; le plus long, resserré sur les heures les plus agréables.
+   * Renvoie { de, a, sec } (sec : durée du créneau sec, pour le linge) ou null.
+   */
+  function momentDehors(j, apres) {
+    var lever = +(j.lever || '08:00').slice(0, 2) + 1, coucher = +(j.coucher || '18:00').slice(0, 2), series = [], s = null;
+    (j.heures || []).forEach(function (x) {
+      var bon = x[0] >= Math.max(lever, apres || 0) && x[0] < coucher && x[2] < 30 && x[3] < 0.2 && x[5] < 45 && x[1] >= 3 && x[1] <= 30;
+      if (bon) { if (!s) series.push(s = []); s.push(x); } else s = null;
+    });
+    s = series.sort(function (a, b) { return b.length - a.length; })[0];
+    if (!s || s.length < 2) return null;
+    var sec = s.length, froid = j.max < 24;   // l'hiver les heures les plus douces, l'été les plus fraîches
+    while (s.length > 4) { var debut = s[0][1], fin = s[s.length - 1][1]; if (froid ? debut <= fin : debut >= fin) s = s.slice(1); else s = s.slice(0, -1); }
+    return { de: s[0][0], a: s[s.length - 1][0] + 1, sec: sec };
+  }
+  function carteMeteo(m, j) {
+    var auj = j.date === D.aujourdhui(), hr = auj ? new Date().getHours() : 0, d = momentDehors(j, hr), tenue = conseils(j).join(', ');
+    function tuile(v, t) { return h('div.tuile-meteo', h('b', v), h('span.meta', t)); }
+    var z = h('div.carte-meteo', h('p.resume-meteo', h('span.ic-grand', icone(j.code)), h('b', libelleTemps(j.code) + ', ' + Math.round(j.min) + ' à ' + Math.round(j.max) + '°')),
+      tenue ? h('p.tenue-meteo', '🧥 ' + tenue.charAt(0).toUpperCase() + tenue.slice(1)) : null,
+      h('div.tuiles-meteo', j.lever ? tuile(D.heureLisible(j.lever), 'lever du soleil') : null, j.coucher ? tuile(D.heureLisible(j.coucher), 'coucher') : null, tuile(Math.round(j.vent) + ' km/h', 'rafales'), tuile(j.pluie + ' %', 'risque de pluie')));
+    if ((j.heures || []).length) {
+      if (!(auj && hr >= 18)) z.appendChild(d ? h('div.dehors', h('b', '🌳 Idéal pour sortir : ' + d.de + ' h à ' + d.a + ' h'), h('div.meta', 'Sec, de jour, sans vent fort' + (d.sec >= 4 ? '. Le linge peut sécher dehors.' : '.')))
+        : h('div.dehors.non', h('b', '🏠 Plutôt une journée à la maison'), h('div.meta', 'Pas deux heures de suite au sec et sans vent fort.')));
+      z.appendChild(h('div.heures-meteo', j.heures.filter(function (x) { return x[0] % 2 === 0 && x[0] >= (auj ? Math.min(hr, 16) - 1 : 6); }).map(function (x) {
+        return h('div' + (d && x[0] >= d.de && x[0] < d.a ? '.bien' : ''), h('span.meta', x[0] + ' h'), h('span', icone(x[4])), h('b', x[1] + '°'), h('span.meta', x[2] + ' %'));
+      })));
+    }
+    return z;
+  }
+  /** Une ligne dans « Ma journée » ; un toucher ouvre le détail. */
+  function ligneMeteo(date) {
+    var b = h('details.bloc.meteo-jour', { hidden: true });
+    lireMeteo().then(function (m) {
+      var j = (m.jours || []).find(function (x) { return x.date === date; });
+      if (!j || !j.lever) return;   // serveur pas encore à jour : rien
+      var hr = date === D.aujourdhui() ? new Date().getHours() : 0, d = hr < 18 ? momentDehors(j, hr) : null, c = conseils(j)[0];
+      b.hidden = false;
+      b.appendChild(h('summary', h('span', icone(j.code) + ' ', h('b', Math.round(j.min) + ' à ' + Math.round(j.max) + '°'), h('span.meta', [c, d ? 'dehors ' + d.de + '–' + d.a + ' h' : j.pluie >= 50 ? 'pluie ' + j.pluie + ' %' : ''].filter(Boolean).map(function (x) { return ' · ' + x; }).join(''))), h('span.chevron', '▾')));
+      b.appendChild(carteMeteo(m, j)); b.appendChild(h('a.lien', { href: '#/meteo' }, 'Toute la semaine ›'));
+    }, function () { /* hors connexion */ });
+    return b;
+  }
+  App.pages.meteo = { titre: 'Météo', parent: 'plus', statique: true, afficher: function (zone) {
+    zone.appendChild(h('div.entete-page', h('div', h('h1', 'Météo'), h('p.sous-titre', 'Que mettre, et quand sortir'))));
+    var z = h('div', h('p.calme', 'Chargement…')); zone.appendChild(z);
+    lireMeteo().then(function (m) {
+      u.vider(z);
+      if (!m.jours.length) { z.appendChild(h('p.calme', 'La météo est coupée dans Personnes et réglages.')); return; }
+      m.jours.slice(0, 2).forEach(function (j, i) { z.appendChild(h('section.bloc', h('h2', i ? 'Demain' : 'Aujourd\'hui', h('span.compte', m.lieu)), carteMeteo(m, j))); });
+      if (m.jours.length > 2) z.appendChild(h('section.bloc', h('h2', 'Les jours suivants'), m.jours.slice(2).map(function (j) {
+        return h('div.jour-meteo', h('span', D.jourCourt(j.date)), h('span', icone(j.code)), h('b', Math.round(j.min) + ' à ' + Math.round(j.max) + '°'), h('span.meta', [j.pluie >= 30 ? 'pluie ' + j.pluie + ' %' : '', conseils(j)[0]].filter(Boolean).join(' · ')));
+      })));
+      z.appendChild(h('p.aide', 'Données Open-Meteo pour ' + m.lieu + '. La ville se change dans ', h('a.lien', { href: '#/reglages' }, 'Personnes et réglages'), '.'));
+    }, function (e) { u.vider(z); z.appendChild(h('p.calme', 'Météo indisponible : ' + e.message)); });
+  } };
+
   function reglageMeteo() {
     var ville = reglage('meteo_lieu'), e = ui.entree({ value: ville === 'non' ? '' : ville, placeholder: 'Ville habituelle' });
     function garder(v) { S.enregistrer('REGLAGES', { id: 'meteo_lieu', valeur: v }, { message: false }); meteoLe = 0; }
     e.addEventListener('change', function () { garder(e.value.trim()); setTimeout(function () { lireMeteo().then(function (m) { u.toast('Météo de ' + m.lieu); }, function (x) { u.toast(x.message, { erreur: true }); }); }, 1500); });
-    return h('section.bloc', h('h2', '🌦 Météo de demain'), h('p.aide', 'Affichée dans « Ce soir », avec ce qu\'il faut préparer. Changez de ville pendant les vacances. Données Open-Meteo.'),
+    return h('section.bloc', h('h2', '🌦 Météo'), h('p.aide', 'Affichée dans « Ma journée », « Ce soir » et les bilans, avec ce qu\'il faut mettre. Changez de ville pendant les vacances. Données Open-Meteo.'),
       ui.champ('Ville', e), h('label.case', h('input', { type: 'checkbox', checked: ville === 'non', onchange: function (x) { garder(x.target.checked ? 'non' : e.value.trim()); } }), ' Ne pas afficher la météo'));
   }
 
   App.pages.petits = { estVocal: estVocal, lecture: lecture, enregistrerVocal: enregistrerVocal, blocPhotos: blocPhotos, ajouterPhoto: ajouterPhoto, imagePhoto: imagePhoto, extraire: extraire, recevoir: recevoir, lirePartage: lirePartage, coller: coller,
-    alleger: alleger, allegee: allegee, blocMerci: blocMerci, blocMeteo: blocMeteo, conseils: conseils, reglageMeteo: reglageMeteo };
+    alleger: alleger, allegee: allegee, blocMerci: blocMerci, blocMeteo: blocMeteo, ligneMeteo: ligneMeteo, momentDehors: momentDehors, conseils: conseils, reglageMeteo: reglageMeteo };
 })(window.App);

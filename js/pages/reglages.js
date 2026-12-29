@@ -38,8 +38,15 @@
       h('button.bouton', { onclick: importerVacances }, '↻ Vacances scolaires')));
     per.appendChild(h('p.aide', 'Les vacances scolaires (zone C, académie de Toulouse) et les jours fériés se mettent à jour tout seuls. Les jours sans classe donnés par l\'école en début d\'année se saisissent d\'un coup avec « Jours sans école ». Les fermetures de la crèche se saisissent à la main : touchez une période pour la dupliquer d\'une année sur l\'autre.'));
     zone.appendChild(per);
+
+    // Cantine
+    var modeC = ui.liste([['', 'Automatique'], ['agenda', 'Les jours notés « CANTINE » dans TAC'], ['habitude', 'Toujours les mêmes jours (activités régulières)']], (S.table('REGLAGES').find(function (x) { return x.id === 'cantine_mode'; }) || {}).valeur || '');
+    modeC.addEventListener('change', function () { S.enregistrer('REGLAGES', { id: 'cantine_mode', valeur: modeC.value }, { message: 'Cantine : enregistré' }); });
+    var lu = Moteur.cantine(S.donnees());
+    zone.appendChild(h('section.bloc', h('h2', '🍽 Cantine'), ui.champ('Les jours de cantine sont', modeC, 'Automatique : dès que TAC contient deux « CANTINE », ce sont ces jours qui comptent, jusqu\'à la dernière semaine remplie.'),
+      h('p.aide', lu.agenda ? 'En ce moment : d\'après TAC' + (lu.jusqu ? ', rempli jusqu\'au ' + D.jourCourt(lu.jusqu) : '') + '.' : 'En ce moment : d\'après les activités régulières.')));
     zone.appendChild(App.pages.notifs.bloc());
-    zone.appendChild(App.pages.rentree.blocRappels());
+    zone.appendChild(App.pages.bilan.blocReglages());
     zone.appendChild(App.pages.rentree.blocRaccourcis());
     zone.appendChild(App.pages.rentree.blocBruit());
     zone.appendChild(App.pages.petits.reglageMeteo());

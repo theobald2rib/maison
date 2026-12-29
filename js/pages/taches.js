@@ -37,7 +37,7 @@
       h('div', h('h1', 'Tâches'), h('p.sous-titre', libres ? libres + ' tâche' + (libres > 1 ? 's' : '') + ' à attribuer' : 'Tout est attribué')),
       h('div.actions-entete',
         
-        h('a.bouton.discret', { href: '#/echeances' }, '🗓 Échéances'),
+        h('a.bouton.discret', { href: '#/paspresse' }, '🗂 Pas pressé'), h('a.bouton.discret', { href: '#/echeances' }, '⏳ Avant le…'),
         h('button.bouton.principal', { onclick: function () { ui.ajoutRapide({ mode: 'tache' }); } }, '+ Tâche'))));
 
     var f1 = h('div.filtres');
@@ -58,8 +58,13 @@
     zone.appendChild(h('p.aide', 'Touchez une initiale pour confier une tâche (« 2 » = vous deux), ou la pastille pour changer de responsable.'));
 
     // Rappels et démarches (appeler, écrire, prendre rendez-vous…)
-    var rappels = toutes.filter(function (t) { return t.source === 'manuel' && t.genre; });
+    var rappels = toutes.filter(function (t) { return t.source === 'manuel' && t.genre && t.genre !== 'autre'; });
     if (rappels.length) zone.appendChild(h('section.bloc', h('h2', '🔔 Rappels et démarches'), h('div.taches', rappels.map(function (t) { return ui.ligneTache(t, { jour: true, attribution: !t.responsable }); }))));
+
+    var avant = r.avant.filter(garder);
+    if (avant.length) zone.appendChild(h('details.bloc.bloc-avant', { open: avant.some(function (t) { return t.rappel.actif; }) }, h('summary', h('b', '⏳ À faire avant une date (' + avant.length + ')'), h('span.chevron', '▾')), avant.map(function (t) {
+      return t.rappel.actif ? ui.ligneAvant(t) : h('div.a-avant', ui.ligneTache(t, { attribution: !t.responsable }), h('div.actions-avant', h('span.meta', ui.dansJours(t.rappel.reste) + ' · on en reparle ' + D.jourCourt(t.rappel.prochain))));
+    }), h('a.lien', { href: '#/echeances' }, 'Toutes les échéances ›')));
 
     var autres = toutes.filter(function (t) { return rappels.indexOf(t) < 0; });
     var retard = autres.filter(function (t) { return t.date && t.date < b[0]; });
@@ -85,8 +90,8 @@
     }
     if (!toutes.length) zone.appendChild(h('p.calme', 'Aucune tâche avec ces filtres.'));
 
-    var ech = r.echeances.filter(function (e) { return ['a_reserver', 'en_retard', 'rdv_pris', 'rdv_passe'].indexOf(e.statut) >= 0; }).slice(0, 6);
-    if (ech.length) zone.appendChild(h('section.bloc', h('h2', '🗓 Échéances à suivre'), ech.map(App.pages.echeances.ligne), h('a.lien', { href: '#/echeances' }, 'Toutes les échéances')));
+    var ech = r.echeances.filter(function (e) { return ['en_retard', 'rdv_pris', 'rdv_passe'].indexOf(e.statut) >= 0; }).slice(0, 6);
+    if (ech.length) zone.appendChild(h('section.bloc', h('h2', '🗓 Rendez-vous et échéances à suivre'), ech.map(App.pages.echeances.ligne), h('a.lien', { href: '#/echeances' }, 'Toutes les échéances')));
   }
 
   App.pages.taches = { titre: 'Tâches', afficher: afficher };

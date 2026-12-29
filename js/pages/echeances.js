@@ -36,8 +36,8 @@
 
   function libelleStatut(e) {
     if (e.statut === 'rdv_pris') return 'RDV ' + D.jourCourt(e.rdv) + (e.rdv_heure ? ' ' + D.heureLisible(e.rdv_heure) : '');
-    if (e.statut === 'plus_tard') return 'réserver vers le ' + D.jourCourt(e.reserver);
-    if (e.statut === 'a_reserver') return 'à réserver, pour le ' + D.jourCourt(e.prochaine);
+    if (e.statut === 'plus_tard') return 'rappel dès le ' + D.jourCourt(e.reserver);
+    if (e.statut === 'a_reserver') return (T.oui(e.source.sans_rdv) ? 'à faire' : 'à réserver') + ' avant le ' + D.jourCourt(e.prochaine);
     return STATUTS[e.statut];
   }
 
@@ -56,14 +56,14 @@
             S.enregistrer('ECHEANCES', { id: e.id, responsable: actif ? '' : p.id }, { message: e.nom + ' : ' + (actif ? 'responsable retiré' : (p.id === 'parents' ? 'vous deux' : p.nom)) });
           } }, p.id === 'parents' ? '2' : p.nom.charAt(0).toUpperCase());
       })),
-      e.statut === 'rdv_pris' || e.statut === 'rdv_passe'
+      e.statut === 'rdv_pris' || e.statut === 'rdv_passe' || T.oui(e.source.sans_rdv)
         ? h('button.bouton', { onclick: function () { fait(e.source); } }, '✓ Fait')
         : h('button.bouton', { onclick: function () { rdvPris(e.source); } }, '📅 RDV pris'));
   }
 
   function afficher(zone) {
-    zone.appendChild(h('div.entete-page', h('div', h('h1', 'Échéances'), h('p.sous-titre', 'Ce qui revient tous les ans ou plus : l\'outil vous dit quand prendre rendez-vous.')),
-      h('div.actions-entete', h('a.bouton.discret', { href: '#/taches' }, '‹ Tâches'), h('button.bouton.principal', { onclick: function () { editer(null); } }, '+ Échéance'))));
+    zone.appendChild(h('div.entete-page', h('div', h('h1', 'À faire avant'), h('p.sous-titre', 'Contrôle technique, papiers, dentiste : des rappels en avance, puis réguliers, jusqu\'à ce que ce soit fait.')),
+      h('div.actions-entete', h('a.bouton.discret', { href: '#/taches' }, '‹ Tâches'), h('button.bouton.principal', { onclick: function () { editer(null); } }, '+ Avant le…'))));
     var liste = etats();
     if (liste.length) {
       [['Maintenant', ['en_retard', 'a_reserver', 'rdv_passe', 'a_completer']], ['Rendez-vous pris', ['rdv_pris']], ['Plus tard', ['plus_tard']]].forEach(function (g) {
@@ -94,9 +94,20 @@
   }
 
   function editer(ech) {
-    var e = Object.assign({ id: '', nom: '', categorie: 'sante', personnes: '', periodicite: 12, derniere: '', prochaine: '', reserver_avant: 30, rdv: '', rdv_heure: '', domaine: '', responsable: '', contact: '', notes: '', actif: 'oui' }, ech || {});
-    ui.fiche(e.id ? e.nom : 'Nouvelle échéance', function (f) {
-      var nom = ui.entree({ value: e.nom, required: true, placeholder: 'Ex. : Contrôle technique, Dentiste Jeanne' });
+    var e = Object.assign({ id: '', nom: '', categorie: 'sante', personnes: '', periodicite: 12, derniere: '', prochaine: '', reserver_avant: 30, rappel_tous: 7, sans_rdv: '', rdv: '', rdv_heure: '', domaine: '', responsable: '', contact: '', notes: '', actif: 'oui' }, ech || { categorie: 'autre', periodicite: 0, sans_rdv: 'oui' });
+    ui.fiche(e.id ? e.nom : '⏳ À faire avant le…', function (f) {
+      var nom = ui.entree({ value: e.nom, required: true, placeholder: 'Ex. : Contrôle technique de la C4', autofocus: !e.id });
+      var rdv = h('input', { type: 'checkbox', checked: !T.oui(e.sans_rdv) });
+      // Nouvelle échéance : une idée connue remplit la fréquence, le délai et le rendez-vous ; « avant le 12 mars » remplit la date
+      function reconnaitre() {
+        if (e.id) return;
+        var a = u.analyserSaisie(nom.value), n = T.norm(nom.value), i = IDEES.find(function (x) { return n.indexOf(T.norm(x.nom).split(' ou ')[0]) >= 0; });
+        if (a.date) { prochaine.value = a.date; nom.value = a.titre.replace(/\s*(avant|au plus tard|d'ici)\s*(le)?\s*$/i, '').trim() || nom.value; }
+        if (i) { cat.value = i.categorie; per.value = String(i.periodicite); rappel.fixer(i.reserver_avant); dom.value = i.domaine; rdv.checked = ['Assurance habitation', 'Inscriptions aux activités', 'Pneus hiver ou été'].indexOf(i.nom) < 0; }
+        else if (/\b(voiture|c4|pneus?|vidange|auto)\b/.test(n)) cat.value = 'voiture';
+        majCalcul();
+      }
+      nom.addEventListener('change', reconnaitre);
       var cat = ui.liste(CATEGORIES, e.categorie);
       var pers = ui.choixPersonnes({ multiple: true, valeur: e.personnes });
       var connue = PERIODES.some(function (x) { return x[0] === (+e.periodicite || 0); });
@@ -108,11 +119,12 @@
       nbMois.addEventListener('input', function () { majCalcul(); });
       var derniere = ui.entree({ type: 'date', value: e.derniere });
       var prochaine = ui.entree({ type: 'date', value: e.prochaine });
-      var avance = ui.liste(AVANCE, +e.reserver_avant || 30);
+      var rappel = ui.champsRappel(e.reserver_avant || 30, e.rappel_tous || 7), avance = rappel.querySelector('select');
+      rappel.fixer = function (n) { avance.value = String(n); };
       var calcul = h('p.aide');
       function majCalcul() {
         var p = prochaine.value || (derniere.value && mois() ? Moteur.ajouterMois(derniere.value, mois()) : '');
-        calcul.textContent = p ? 'Prochaine fois : ' + D.jourLong(p) + '. Tâche « prendre rendez-vous » le ' + D.jourCourt(D.ajouterJours(p, -(+avance.value))) + '.'
+        calcul.textContent = p ? 'Prochaine fois : ' + D.jourLong(p) + '. On en parle ' + (D.ajouterJours(p, -(+avance.value)) <= D.aujourdhui() ? 'dès maintenant.' : 'dès le ' + D.jourCourt(D.ajouterJours(p, -(+avance.value))) + '.')
           : (mois() ? 'Indiquez la dernière fois, ou directement la prochaine date.' : 'Indiquez la date prévue.');
       }
       [per, derniere, prochaine, avance].forEach(function (x) { x.addEventListener('change', majCalcul); });
@@ -124,15 +136,17 @@
       majCalcul();
       return h('form.pile', { onsubmit: function (ev) {
         ev.preventDefault();
+        reconnaitre();
         if (!nom.value.trim()) return;
+        if (!prochaine.value && !(derniere.value && mois())) { u.toast('Indiquez la date', { erreur: true }); prochaine.focus(); return; }
         S.enregistrer('ECHEANCES', { id: e.id || u.uid('e-'), nom: nom.value.trim(), categorie: cat.value, personnes: pers.valeur(), periodicite: mois(),
-          derniere: derniere.value, prochaine: prochaine.value, reserver_avant: +avance.value, rdv: e.rdv || '', rdv_heure: e.rdv_heure || '',
+          derniere: derniere.value, prochaine: prochaine.value, reserver_avant: +avance.value, rappel_tous: +rappel.valeurs().tous, sans_rdv: rdv.checked ? '' : 'oui', rdv: e.rdv || '', rdv_heure: e.rdv_heure || '',
           domaine: dom.value, responsable: resp.value, contact: contact.value, notes: notes.value.trim(), actif: 'oui' }, { message: e.id ? 'Échéance modifiée' : 'Échéance ajoutée' });
         f.fermer();
-      } }, h('div.ligne-champs', ui.champ('Quoi', nom), ui.champ('Catégorie', cat)), ui.champ('Pour qui', pers),
-        h('div.ligne-champs', ui.champ('Revient', per), ui.champ('Réserver', avance)), zoneMois,
-        h('div.ligne-champs', ui.champ('Dernière fois', derniere), ui.champ('Prochaine fois (si connue)', prochaine, 'Vide : calculée.')), calcul,
-        h('div.ligne-champs', ui.champ('Qui s\'en occupe', resp, 'Reçoit la tâche « prendre rendez-vous ».'), ui.champ('Domaine', dom)), ui.champ('Contact', contact), ui.champ('Notes', notes),
+      } }, ui.champ('Quoi', ui.vocal(nom)), h('div.ligne-champs', ui.champ('À faire avant le', prochaine), ui.champ('Qui s\'en occupe', resp)), calcul, rappel,
+        h('label.case', rdv, ' 📅 Il faut prendre un rendez-vous'), h('div.ligne-champs', ui.champ('Revient', per)), zoneMois,
+        h('details.detail-evt', e.id ? { open: true } : {}, h('summary', 'Dernière fois, pour qui, contact, notes'), ui.champ('Dernière fois', derniere, 'Avec une fréquence, la prochaine date se calcule toute seule.'),
+          ui.champ('Pour qui', pers), h('div.ligne-champs', ui.champ('Catégorie', cat), ui.champ('Domaine', dom)), ui.champ('Contact', contact), ui.champ('Notes', notes)),
         h('div.actions', e.id ? h('button.bouton.danger', { type: 'button', onclick: function () { S.supprimer('ECHEANCES', e.id, { message: 'Échéance supprimée' }); f.fermer(); } }, 'Supprimer') : null,
           h('button.bouton.principal', { type: 'submit' }, 'Enregistrer')));
     }, { large: true });
@@ -163,7 +177,7 @@
         ev.preventDefault();
         var unique = !+e.periodicite;
         S.enregistrer('ECHEANCES', { id: e.id, derniere: date.value, prochaine: '', rdv: '', rdv_heure: '', actif: unique ? 'non' : 'oui' },
-          { message: unique ? 'Terminé' : 'Prochaine fois : ' + D.jourCourt(Moteur.ajouterMois(date.value, +e.periodicite)) });
+          { message: unique || !+e.periodicite ? 'Terminé' : 'Prochaine fois : ' + D.jourCourt(Moteur.ajouterMois(date.value, +e.periodicite)) });
         f.fermer();
       } }, ui.champ('Fait le', date), h('button.bouton.principal', { type: 'submit' }, '✓ Enregistrer'));
     });

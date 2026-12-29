@@ -5,8 +5,7 @@
   var CHOIX = [['trajets', '🚗 « Tu l\'emmènes ? »', 'La veille au soir, pour chaque trajet de demain que personne ne fait. On répond d\'un geste.'],
     ['coup', '🤝 Un coup de main', 'Quand la journée de l\'autre est vraiment chargée : une chose précise à lui prendre. Deux fois par semaine au plus.'],
     ['pensee', '💌 Petites pensées', 'Quand l\'autre vous en envoie une. Son contenu ne s\'affiche pas sur l\'écran verrouillé.'],
-    ['dates', '💑 Nos dates', 'Trois semaines puis une semaine avant, avec vos idées « à deux ».'],
-    ['soir', '🌙 Le résumé du soir', 'Ce qu\'il reste à faire et le programme de demain.']];
+    ['dates', '💑 Nos dates', 'Trois semaines puis une semaine avant, avec vos idées « à deux ».']];
 
   function etat() { return u.pref('notif') || null; }   // { secret, prefs }
   function prefs() { var e = etat(); return Object.assign({}, Moteur.NOTIF_DEFAUT, (e && e.prefs) || u.pref('notif_prefs') || {}); }
@@ -95,6 +94,7 @@
         });
         b.appendChild(ui.champ('Nos dates (une par ligne)', dates));
       }
+      if (actif) b.appendChild(h('p.aide', 'Pour recevoir un bilan, réglez-le dans « Mes bilans et rappels ».'));
       b.appendChild(h('div.actions', h('button.bouton.discret', { type: 'button', onclick: exemple }, 'Voir ce que je recevrais aujourd\'hui'),
         actif && !App.api.demo() ? h('button.bouton.discret', { type: 'button', onclick: function () {
           App.api.appel('Notif_essai', { secret: etat().secret }).then(function (r) { u.toast(r.ok ? 'Envoyée, elle arrive' : 'Le téléphone ne répond pas : désactivez puis réactivez', { erreur: !r.ok }); }, function (x) { u.toast(x.message, { erreur: true }); });

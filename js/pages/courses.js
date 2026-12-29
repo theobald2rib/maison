@@ -144,6 +144,8 @@
         h('button.bouton.discret', { onclick: function () { App.pages.impression.courses(onglet === 'tout' ? '' : onglet); } }, '🖨 Imprimer'),
         h('button.bouton.principal', { onclick: commandeDrive, disabled: !auDrive.length }, '🚗 Commande drive (' + auDrive.length + ')'))));
 
+    var achats = App.pages.paspresse.liste().filter(function (x) { return x.genre === 'achat'; }).length;
+    if (achats) zone.appendChild(h('a.lien-placer', { href: '#/paspresse' }, '🛍 ' + achats + ' achat' + (achats > 1 ? 's' : '') + ' particulier' + (achats > 1 ? 's' : '') + ', pas pressé' + (achats > 1 ? 's' : '') + ' ›'));
     var urgence = '', liste = '';
     var champ = ui.entree({ placeholder: 'lait, couches x2, pain !  (« ! » = urgent)', list: 'articles-connus', 'aria-label': 'Ajouter des articles' });
     var choixListe = h('div.segments.petit-seg', [['', 'Auto'], ['grosses', '🛒 Grosses'], ['drive', '🚗 Drive'], ['petites', '🥖 Petites']].map(function (x, i) {
@@ -440,6 +442,6 @@
     });
   }
 
-  App.pages.courses = { titre: 'Courses', afficher: afficher, ouvrir: ouvrir, finir: finir, ajouter: ajouter, listeConnue: listeConnue, RAYONS: RAYONS, aRacheter: aRacheter };
+  App.pages.courses = { titre: 'Courses', afficher: afficher, ouvrir: ouvrir, finir: finir, ajouter: ajouter, listeConnue: listeConnue, rayonDe: rayonDe, RAYONS: RAYONS, aRacheter: aRacheter };
   App.pages.produits = { titre: 'Produits habituels', afficher: afficherProduits, parent: 'courses' };
 })(window.App);

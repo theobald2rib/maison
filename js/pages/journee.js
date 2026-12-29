@@ -43,6 +43,7 @@
       jour === auj ? h('button.puce', { type: 'button', 'aria-label': 'Envoyer une petite pensée', onclick: function () { App.pages.pensees.ecrire(); } }, '💌') : null,
       jour === auj && !App.pages.petits.allegee() && aFaire.length + retards.length >= 3 ? h('button.puce', { type: 'button', onclick: function () { App.pages.petits.alleger(retards.concat(aFaire)); } }, '🌿 Alléger') : null));
 
+    if (jour === auj || jour === D.ajouterJours(auj, 1)) zone.appendChild(App.pages.petits.ligneMeteo(jour));
     if (jour === auj) App.pages.pensees.accueil().forEach(function (x) { zone.appendChild(x); });
 
     var total = aFaire.length + faites.length;
@@ -62,6 +63,14 @@
     var aVenir = occ.filter(function (o) { return passes.indexOf(o) < 0; });
     var trajets = r.trajets.filter(function (x) { return x.date === jour && x.heure; });
     var trajetsVenir = trajets.filter(function (x) { return x.heure >= hm || !x.qui; });
+
+    // À faire avant une date : ce dont c'est le moment de reparler (ou prévu ce jour-là)
+    var avant = r.avant.filter(function (t) { return pourMoi(t) && t.date > jour && (jour === auj ? t.rappel.actif : jour > auj && t.rappel.prochain === jour); });
+    if (avant.length && !allegee) {
+      var bA = h('section.bloc.bloc-avant', h('h2', '⏳ À faire avant…', avant.length > 3 ? h('span.compte', avant.length) : null), avant.slice(0, 3).map(ui.ligneAvant));
+      if (avant.length > 3) bA.appendChild(h('details', h('summary', 'Et ' + (avant.length - 3) + ' autre' + (avant.length > 4 ? 's' : '')), avant.slice(3).map(ui.ligneAvant)));
+      zone.appendChild(bA);
+    }
 
     // 1. Dans la journée : sans heure ni moment (les choses à caser où l'on peut), et les événements de la journée entière
     var libres = aFaire.filter(function (t) { return !heureDe(t) && !t.moment && !t.routine; })
@@ -123,9 +132,13 @@
 
     // Week-end ou jour férié : un rappel discret de la réserve, jamais en semaine
     if (jour === auj && !allegee && (D.jourSemaine(auj) >= 6 || Moteur.ferie(auj)) && App.pages.chantiers.propositions(1).length) zone.appendChild(h('a.lien-placer.lien-chantiers', { href: '#/chantiers' }, '🛠 Un moment devant vous ? Voir les chantiers ›'));
+    var attente = jour === auj && !allegee && (D.jourSemaine(auj) >= 6 || Moteur.ferie(auj)) ? App.pages.paspresse.liste().length : 0;
+    if (attente) zone.appendChild(h('a.lien-placer', { href: '#/paspresse' }, '🗂 ' + attente + ' chose' + (attente > 1 ? 's' : '') + ' pas pressée' + (attente > 1 ? 's' : '') + ' ›'));
     var aPlacer = jour === auj && !allegee ? r.taches.filter(function (t) { return !t.date && t.semaine && t.semaine <= D.lundi(auj) && !t.fait; }) : [];
     if (aPlacer.length) zone.appendChild(h('a.bandeau-alerte.rentree', { href: '#/semaine' }, '📝 ' + aPlacer.length + ' tâche' + (aPlacer.length > 1 ? 's' : '') + ' à placer cette semaine ›'));
-    if (jour === auj && new Date().getHours() >= 17) zone.appendChild(h('a.bandeau-alerte.rentree', { href: '#/soir' }, '🌙 Ce soir, pour demain : préparer la journée de demain ›'));
+    var bl = jour === auj ? App.pages.bilan.duMoment() : null;
+    if (bl) zone.appendChild(h('a.bandeau-alerte.rentree', { href: '#/bilan?id=' + bl.id }, '📋 ' + bl.nom + ' ›'));
+    else if (jour === auj && new Date().getHours() >= 17) zone.appendChild(h('a.bandeau-alerte.rentree', { href: '#/soir' }, '🌙 Ce soir, pour demain : préparer la journée de demain ›'));
     if (jour === auj && D.jourSemaine(auj) === 7 && u.pref('prepa_vue') !== auj) zone.appendChild(h('a.bandeau-alerte.rentree', { href: '#/semaine?d=' + D.ajouterJours(auj, 1) + '&preparer=1', onclick: function () { u.pref('prepa_vue', auj); } }, '✨ Dimanche : préparer la semaine qui vient ›'));
     if (jour === auj && !S.table('PERIODES').some(function (p) { return p.concerne !== 'creche' && String(p.au || p.du) >= auj && /vacances/i.test(p.nom || ''); })) App.pages.rentree.vacancesAuto();
     var nbRoutines = App.pages.routines.routines().length;
